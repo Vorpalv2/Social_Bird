@@ -1,0 +1,1438 @@
+"use client";
+
+import { useState } from "react";
+import {
+  X,
+  Sparkles,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  Image as ImageIcon,
+  FileText,
+  Play,
+  Heart,
+  MessageCircle,
+  Send,
+  Bookmark,
+  ThumbsUp,
+  Repeat2,
+  Paperclip,
+  Wand2,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Minus,
+  Maximize2,
+} from "lucide-react";
+import {
+  getDateKeyInTz,
+  type MediaAsset,
+  type Platform,
+  type PostFormat,
+  type ScheduledPost,
+  type SocialAccount,
+} from "@/lib/types";
+import { ChannelAvatar, PLATFORM_META, PlatformIcon } from "./platform-badge";
+import { ArticleRichEditor, htmlToPlainText } from "./article-rich-editor";
+import { ScheduleDatePicker } from "./schedule-date-picker";
+
+interface ComposerModalProps {
+  open: boolean;
+  accounts: SocialAccount[];
+  mediaAssets: MediaAsset[];
+  scheduledPosts: ScheduledPost[];
+  initialDateKey?: string;
+  initialTimeSlot?: string;
+  initialMediaId?: string;
+  editingPost?: ScheduledPost | null;
+  onClose: () => void;
+  onDeletePost?: (postTargetId: string) => Promise<void> | void;
+  onSavePost: (data: {
+    editingPostId?: string;
+    dateKey: string;
+    timeSlot: string;
+    accountIds: string[];
+    platforms: Platform[];
+    formatByPlatform: Record<Platform, PostFormat>;
+    title: string;
+    captionByPlatform: Record<Platform, string>;
+    mediaByPlatform: Record<Platform, string>;
+    firstCommentByPlatform: Record<Platform, string>;
+    articleUrl?: string;
+    articleDescription?: string;
+    mode: "schedule" | "now" | "draft";
+  }) => Promise<void> | void;
+}
+
+const FORMAT_OPTIONS: Record<Platform, PostFormat[]> = {
+  youtube: ["YT Video", "YT Short"],
+  instagram: ["IG Carousel", "IG Reel", "IG Story"],
+  linkedin: ["LI Post", "LI Article", "LI PDF"],
+};
+
+const CHAR_LIMITS: Record<Platform, number> = {
+  youtube: 5000,
+  instagram: 2200,
+  linkedin: 3000,
+};
+
+export function ComposerModal({
+  open,
+  accounts,
+  mediaAssets,
+  scheduledPosts,
+  initialDateKey,
+  initialTimeSlot = "15:00",
+  initialMediaId,
+  editingPost,
+  onClose,
+  onDeletePost,
+  onSavePost,
+}: ComposerModalProps) {
+  const [dateKey, setDateKey] = useState(
+    editingPost?.dateKey ?? initialDateKey ?? getDateKeyInTz(new Date())
+  );
+  const [timeSlot, setTimeSlot] = useState(
+    editingPost?.exactTime && /^\d{2}:\d{2}$/.test(editingPost.exactTime)
+      ? editingPost.exactTime
+      : initialTimeSlot
+  );
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>(() => {
+    if (editingPost) return [editingPost.accountId];
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem("social_bird_selected_accounts");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const validIds = parsed.filter(
+              (id): id is string =>
+                typeof id === "string" && accounts.some((a) => a.id === id)
+            );
+            if (validIds.length > 0) return validIds;
+          }
+        }
+      } catch {
+        // ignore invalid localStorage JSON
+      }
+    }
+    return accounts.map((a) => a.id);
+  });
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(
+    editingPost?.accountId ?? null
+  );
+  const selectedPlatforms = Array.from(
+    new Set(
+      accounts
+        .filter((a) => selectedAccountIds.includes(a.id))
+        .map((a) => a.platform)
+    )
+  );
+  const [activeTab, setActiveTab] = useState<Platform>(
+    editingPost?.platform ?? selectedPlatforms[0] ?? "youtube"
+  );
+  const [formatByPlatform, setFormatByPlatform] = useState<
+    Record<Platform, PostFormat>
+  >({
+    youtube:
+      editingPost?.platform === "youtube" ? editingPost.format : "YT Video",
+    instagram:
+      editingPost?.platform === "instagram"
+        ? editingPost.format
+        : "IG Carousel",
+    linkedin:
+      editingPost?.platform === "linkedin" ? editingPost.format : "LI PDF",
+  });
+  const [title, setTitle] = useState(editingPost?.title ?? "");
+  const [captions, setCaptions] = useState<Record<Platform, string>>({
+    youtube: editingPost?.platform === "youtube" ? editingPost.caption : "",
+    instagram: editingPost?.platform === "instagram" ? editingPost.caption : "",
+    linkedin: editingPost?.platform === "linkedin" ? editingPost.caption : "",
+  });
+  const [firstComments, setFirstComments] = useState<Record<Platform, string>>({
+    youtube:
+      editingPost?.platform === "youtube" ? (editingPost.firstComment ?? "") : "",
+    instagram:
+      editingPost?.platform === "instagram"
+        ? (editingPost.firstComment ?? "")
+        : "",
+    linkedin:
+      editingPost?.platform === "linkedin"
+        ? (editingPost.firstComment ?? "")
+        : "",
+  });
+  const [articleUrl, setArticleUrl] = useState(
+    editingPost?.platform === "linkedin" ? (editingPost.articleUrl ?? "") : ""
+  );
+  const [articleDescription, setArticleDescription] = useState(
+    editingPost?.platform === "linkedin"
+      ? (editingPost.articleDescription ?? "")
+      : ""
+  );
+  const [mediaByPlatform, setMediaByPlatform] = useState<
+    Record<Platform, string>
+  >({
+    youtube:
+      editingPost?.platform === "youtube"
+        ? (editingPost.mediaId ?? "")
+        : (initialMediaId ?? ""),
+    instagram:
+      editingPost?.platform === "instagram"
+        ? (editingPost.mediaId ?? "")
+        : (initialMediaId ?? ""),
+    linkedin:
+      editingPost?.platform === "linkedin"
+        ? (editingPost.mediaId ?? "")
+        : (initialMediaId ?? ""),
+  });
+  const [aiWorking, setAiWorking] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [submittingMode, setSubmittingMode] = useState<
+    "schedule" | "now" | "draft" | "delete" | null
+  >(null);
+  const [minimized, setMinimized] = useState(false);
+
+  async function handleAction(mode: "schedule" | "now" | "draft") {
+    if (submittingMode) return;
+    setSubmittingMode(mode);
+    try {
+      await onSavePost({
+        editingPostId: editingPost?.id,
+        dateKey,
+        timeSlot,
+        accountIds: selectedAccountIds,
+        platforms: selectedPlatforms,
+        formatByPlatform,
+        title,
+        captionByPlatform: captions,
+        mediaByPlatform,
+        firstCommentByPlatform: firstComments,
+        articleUrl:
+          formatByPlatform.linkedin === "LI Article"
+            ? articleUrl.trim()
+            : undefined,
+        articleDescription:
+          formatByPlatform.linkedin === "LI Article"
+            ? articleDescription.trim()
+            : undefined,
+        mode,
+      });
+    } finally {
+      setSubmittingMode(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (!editingPost || !onDeletePost || submittingMode) return;
+    setSubmittingMode("delete");
+    try {
+      await onDeletePost(editingPost.id);
+    } finally {
+      setSubmittingMode(null);
+    }
+  }
+
+  if (!open) return null;
+
+  const fallbackMedia: MediaAsset = {
+    id: "placeholder",
+    name: "No media attached",
+    type: "image",
+    aspect: "16:9",
+    size: "—",
+    uploadedAt: "",
+    accentFrom: "#1e1b4b",
+    accentTo: "#7c3aed",
+    tag: "No attachment",
+  };
+  const selectedMediaId = mediaByPlatform[activeTab];
+  const selectedMedia =
+    (selectedMediaId
+      ? mediaAssets.find((m) => m.id === selectedMediaId)
+      : undefined) ?? fallbackMedia;
+
+  function persistSelectedAccounts(ids: string[]) {
+    if (!editingPost && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          "social_bird_selected_accounts",
+          JSON.stringify(ids)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }
+
+  function toggleAccount(acc: SocialAccount) {
+    setSelectedAccountIds((prev) => {
+      if (prev.includes(acc.id)) {
+        if (prev.length === 1) return prev;
+        const next = prev.filter((id) => id !== acc.id);
+        persistSelectedAccounts(next);
+        const remainingAccounts = accounts.filter((a) => next.includes(a.id));
+        const remainingPlatforms = remainingAccounts.map((a) => a.platform);
+        if (!remainingPlatforms.includes(activeTab) && remainingPlatforms[0]) {
+          setActiveTab(remainingPlatforms[0]);
+        }
+        if (focusedAccountId === acc.id) {
+          setFocusedAccountId(
+            remainingAccounts.find((a) => a.platform === activeTab)?.id ??
+              remainingAccounts[0]?.id ??
+              null
+          );
+        }
+        return next;
+      }
+      const next = [...prev, acc.id];
+      persistSelectedAccounts(next);
+      setActiveTab(acc.platform);
+      setFocusedAccountId(acc.id);
+      return next;
+    });
+  }
+
+  const previewAccount =
+    accounts.find(
+      (a) =>
+        a.id === focusedAccountId &&
+        selectedAccountIds.includes(a.id) &&
+        a.platform === activeTab
+    ) ??
+    accounts.find(
+      (a) => selectedAccountIds.includes(a.id) && a.platform === activeTab
+    ) ??
+    accounts.find((a) => a.platform === activeTab);
+  const previewName = previewAccount?.name || PLATFORM_META[activeTab].label;
+  const previewHandle =
+    previewAccount?.handle?.replace(/^@/, "") ||
+    previewName.toLowerCase().replace(/\s+/g, ".");
+  const previewInitials = previewAccount?.avatarInitials || "SB";
+
+  async function handleAiRepurpose() {
+    setAiWorking(true);
+    setAiNote(null);
+    try {
+      const res = await fetch("/api/ai/repurpose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: activeTab,
+          format: formatByPlatform[activeTab],
+          title,
+          draft: captions[activeTab] || title || "Product launch update",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiNote(data.error || "AI Repurpose failed");
+        return;
+      }
+      if (data.caption) {
+        setCaptions((prev) => ({ ...prev, [activeTab]: data.caption }));
+      }
+      if (activeTab === "youtube" && data.title) {
+        setTitle(data.title);
+      }
+      setAiNote(data.note || "Repurposed via Vercel AI SDK");
+    } catch {
+      setAiNote("Could not reach AI Repurpose endpoint");
+    } finally {
+      setAiWorking(false);
+    }
+  }
+
+  const currentCaption = captions[activeTab];
+  const activeFormat = formatByPlatform[activeTab];
+  const isLinkedInArticle =
+    activeTab === "linkedin" && activeFormat === "LI Article";
+  const charLimit = isLinkedInArticle ? 9000 : CHAR_LIMITS[activeTab];
+  const currentCharCount = isLinkedInArticle
+    ? htmlToPlainText(currentCaption).length
+    : currentCaption.length;
+  const overLimit = currentCharCount > charLimit;
+
+  const selectedAccounts = accounts.filter((a) =>
+    selectedAccountIds.includes(a.id)
+  );
+  const activeCaptionSnippet = htmlToPlainText(currentCaption).slice(0, 70);
+
+  return (
+    <>
+      {/* Animated Backdrop + Slide-Over Drawer (clicking backdrop minimizes instead of closing) */}
+      <div
+        className={`fixed inset-0 z-50 flex items-center justify-end transition-all duration-300 ease-out ${
+          minimized
+            ? "pointer-events-none bg-black/0 backdrop-blur-none"
+            : "bg-black/70 backdrop-blur-xs"
+        }`}
+        role="dialog"
+        aria-modal={!minimized}
+        aria-hidden={minimized}
+        aria-label="Post Composer"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !minimized) {
+            setMinimized(true);
+          }
+        }}
+      >
+        <div
+          className={`flex h-full w-full max-w-[1160px] flex-col border-l border-border bg-surface shadow-2xl transition-all duration-300 ease-out ${
+            minimized
+              ? "translate-x-full scale-[0.98] opacity-0"
+              : "translate-x-0 scale-100 opacity-100"
+          }`}
+        >
+        {/* Modal Header with Postiz-style Circular Channel Toggles */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated/60 px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-4">
+            <h2 className="font-display text-base font-bold text-ink">
+              {editingPost ? "Edit Scheduled Post" : "Create Post"}
+            </h2>
+
+            {/* Circular Channel Avatars with Corner Platform Badge */}
+            <div className="flex flex-wrap items-center gap-2">
+              {accounts.map((acc) => {
+                const active = selectedAccountIds.includes(acc.id);
+                const meta = PLATFORM_META[acc.platform];
+                return (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => toggleAccount(acc)}
+                    title={`${active ? "Disable" : "Enable"} ${acc.name} (${acc.handle} · ${meta.label})`}
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-bold transition-all ${
+                      active
+                        ? "border-accent bg-surface-elevated text-ink shadow-[0_0_0_2px_rgba(124,58,237,0.28)]"
+                        : "border-border bg-canvas text-ink-muted opacity-45 hover:opacity-80"
+                    }`}
+                  >
+                    <ChannelAvatar
+                      src={acc.avatarUrl}
+                      initials={acc.avatarInitials}
+                      alt={acc.name}
+                      className="h-full w-full"
+                      fallbackClassName="text-xs font-bold"
+                    />
+                    <span
+                      className={`absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-surface text-white ${meta.barClass}`}
+                    >
+                      <PlatformIcon platform={acc.platform} className="h-2.5 w-2.5" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Slot Date & Time Pickers */}
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-2 py-1">
+              <ScheduleDatePicker
+                dateKey={dateKey}
+                posts={scheduledPosts}
+                onChange={setDateKey}
+              />
+              <span className="text-border-strong">·</span>
+              <input
+                type="time"
+                aria-label="Select time"
+                value={timeSlot}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // ignore if browser blocks programmatic showPicker
+                  }
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTimeSlot(val);
+                  if (typeof window !== "undefined" && val) {
+                    window.localStorage.setItem("social_bird_last_time", val);
+                  }
+                }}
+                className="cursor-pointer rounded px-1 py-0.5 font-mono text-xs text-ink hover:bg-surface-elevated focus:bg-surface-elevated focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMinimized(true)}
+              title="Minimize composer to view calendar"
+              aria-label="Minimize composer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-ink-muted hover:bg-surface-elevated hover:text-ink"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close composer"
+              aria-label="Close composer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-ink-muted hover:bg-surface-elevated hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Split Body: Left Editor + Right Live Preview */}
+        <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
+          {/* Left Editor Column */}
+          <div className="flex flex-col border-b border-border lg:col-span-7 lg:border-r lg:border-b-0">
+            {/* Platform Override Tabs + Format Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-canvas/50 px-5 py-2.5">
+              <div className="flex items-center gap-1">
+                {selectedPlatforms.map((p) => {
+                  const isCurrent = activeTab === p;
+                  const meta = PLATFORM_META[p];
+                  const countForPlatform = accounts.filter(
+                    (a) => a.platform === p && selectedAccountIds.includes(a.id)
+                  ).length;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(p);
+                        setSlideIndex(0);
+                        setAiNote(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        isCurrent
+                          ? "bg-surface-elevated text-ink ring-1 ring-border-strong"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      <PlatformIcon
+                        platform={p}
+                        className={`h-3.5 w-3.5 ${isCurrent ? meta.colorClass : ""}`}
+                      />
+                      {meta.label}
+                      {countForPlatform > 1 && (
+                        <span className="rounded bg-accent-soft px-1 font-mono text-[10px] text-accent-hover">
+                          {countForPlatform}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1">
+                {FORMAT_OPTIONS[activeTab].map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() =>
+                      setFormatByPlatform((prev) => ({
+                        ...prev,
+                        [activeTab]: fmt,
+                      }))
+                    }
+                    className={`rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition-colors ${
+                      activeFormat === fmt
+                        ? "bg-accent text-white"
+                        : "text-ink-muted hover:bg-surface-elevated hover:text-ink"
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Editor Fields */}
+            <div className="flex flex-1 flex-col gap-4 p-5">
+              {editingPost?.source === "external_sync" && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/35 bg-accent-soft px-3.5 py-2.5 text-xs">
+                  <span className="text-ink">
+                    Synced from{" "}
+                    <strong className="font-semibold">
+                      {PLATFORM_META[editingPost.platform].label}
+                    </strong>{" "}
+                    — edit or reschedule directly on the platform to avoid
+                    duplicates.
+                  </span>
+                  {editingPost.externalPostUrl && (
+                    <a
+                      href={editingPost.externalPostUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-accent-hover hover:underline"
+                    >
+                      Open natively
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+              {(activeTab === "youtube" || isLinkedInArticle) && (
+                <div>
+                  <label
+                    htmlFor="modal-post-title"
+                    className="mb-1.5 block text-xs font-medium text-ink-secondary"
+                  >
+                    {isLinkedInArticle ? "Article headline" : "Video title"}
+                  </label>
+                  <input
+                    id="modal-post-title"
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    maxLength={isLinkedInArticle ? 150 : 100}
+                    className={`w-full rounded-lg border border-border bg-canvas px-3.5 py-2 font-medium text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 ${
+                      isLinkedInArticle ? "font-display text-base font-bold" : "text-sm"
+                    }`}
+                    placeholder={
+                      isLinkedInArticle
+                        ? "Give your article a sharp headline..."
+                        : "Write a clear, searchable video title..."
+                    }
+                  />
+                </div>
+              )}
+
+              <div className="flex-1">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="modal-post-body"
+                    className="text-xs font-medium text-ink-secondary"
+                  >
+                    {activeTab === "youtube"
+                      ? "Description & chapters"
+                      : activeTab === "instagram"
+                        ? "Caption"
+                        : isLinkedInArticle
+                          ? "Article body (rich text)"
+                          : "Post copy"}
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleAiRepurpose}
+                    disabled={aiWorking}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-hover transition-colors hover:bg-accent hover:text-white disabled:opacity-60"
+                  >
+                    {aiWorking ? (
+                      <Sparkles className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {aiWorking
+                      ? "Adapting via AI SDK..."
+                      : `AI Repurpose for ${PLATFORM_META[activeTab].label}`}
+                  </button>
+                </div>
+
+                {isLinkedInArticle ? (
+                  <ArticleRichEditor
+                    value={currentCaption}
+                    onChange={(html) =>
+                      setCaptions((prev) => ({
+                        ...prev,
+                        [activeTab]: html,
+                      }))
+                    }
+                  />
+                ) : (
+                  <textarea
+                    id="modal-post-body"
+                    rows={8}
+                    value={currentCaption}
+                    onChange={(e) =>
+                      setCaptions((prev) => ({
+                        ...prev,
+                        [activeTab]: e.target.value,
+                      }))
+                    }
+                    className="w-full resize-none rounded-lg border border-border bg-canvas px-3.5 py-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
+                  />
+                )}
+
+                <div className="mt-1.5 flex items-center justify-between text-xs">
+                  <span className="text-ink-muted">
+                    {aiNote ? (
+                      <span className="inline-flex items-center gap-1 text-accent-hover">
+                        <Sparkles className="h-3 w-3" />
+                        {aiNote}
+                      </span>
+                    ) : isLinkedInArticle ? (
+                      "Supports headings, lists, quotes & links. Use Copy rich text to paste into LinkedIn Pulse."
+                    ) : (
+                      "Per-platform overrides stay isolated to this tab."
+                    )}
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] ${
+                      overLimit ? "font-semibold text-yt" : "text-ink-muted"
+                    }`}
+                  >
+                    {currentCharCount.toLocaleString()} /{" "}
+                    {charLimit.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {activeTab === "linkedin" &&
+                formatByPlatform.linkedin === "LI Article" && (
+                  <div className="flex flex-col gap-3 rounded-xl border border-li/30 bg-li/5 p-3.5">
+                    <div>
+                      <label
+                        htmlFor="modal-li-article-url"
+                        className="mb-1 block text-xs font-medium text-ink-secondary"
+                      >
+                        Article URL{" "}
+                        <span className="font-normal text-ink-muted">
+                          (optional — turns post into a LinkedIn Article Card)
+                        </span>
+                      </label>
+                      <input
+                        id="modal-li-article-url"
+                        type="url"
+                        value={articleUrl}
+                        onChange={(e) => setArticleUrl(e.target.value)}
+                        placeholder="https://yourblog.com/your-article"
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="modal-li-article-desc"
+                        className="mb-1 block text-xs font-medium text-ink-secondary"
+                      >
+                        Article summary{" "}
+                        <span className="font-normal text-ink-muted">
+                          (optional card subtitle)
+                        </span>
+                      </label>
+                      <input
+                        id="modal-li-article-desc"
+                        type="text"
+                        value={articleDescription}
+                        onChange={(e) => setArticleDescription(e.target.value)}
+                        placeholder="Short takeaway displayed below the headline on the LinkedIn article card..."
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                      />
+                      <p className="mt-1 text-[10px] text-ink-muted">
+                        Tip: Select an image below to use as a custom cover
+                        thumbnail on LinkedIn.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="modal-first-comment"
+                    className="block text-xs font-medium text-ink-secondary"
+                  >
+                    First comment{" "}
+                    <span className="font-normal text-ink-muted">
+                      (auto-posted when live)
+                    </span>
+                  </label>
+                  {editingPost?.firstCommentPosted &&
+                    editingPost.platform === activeTab && (
+                      <span className="inline-flex items-center gap-1 rounded bg-status-live/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-status-live">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Posted
+                      </span>
+                    )}
+                </div>
+                <textarea
+                  id="modal-first-comment"
+                  rows={2}
+                  value={firstComments[activeTab]}
+                  onChange={(e) =>
+                    setFirstComments((prev) => ({
+                      ...prev,
+                      [activeTab]: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    activeTab === "youtube"
+                      ? "Drop a link, CTA, or question — auto-posted as a comment the moment this video goes live..."
+                      : "Optional first comment auto-posted right after publishing..."
+                  }
+                  className="w-full resize-none rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                />
+                {activeTab === "youtube" && (
+                  <p className="mt-1 text-[10px] text-ink-muted">
+                    Posted automatically the moment your video goes live via
+                    Cloudflare Workflows. YouTube&apos;s API doesn&apos;t support
+                    auto-pinning — open the video link once live to pin it.
+                  </p>
+                )}
+              </div>
+
+              {/* Media Attachment Strip (Neon Object Storage) */}
+              <div className="rounded-xl border border-border bg-canvas/70 p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
+                    <Paperclip className="h-3.5 w-3.5 text-ink-muted" />
+                    Media from Neon Object Storage
+                  </span>
+                  {selectedMediaId && selectedMedia.id !== "placeholder" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-2 py-0.5 font-mono text-[10px] font-medium text-accent-hover">
+                      <span className="max-w-[160px] truncate">
+                        {selectedMedia.name}
+                      </span>
+                      <span className="opacity-70">· {selectedMedia.size}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMediaByPlatform((prev) => ({
+                            ...prev,
+                            [activeTab]: "",
+                          }))
+                        }
+                        title="Remove attached media"
+                        aria-label="Remove attached media"
+                        className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-canvas/80 text-ink-muted transition-colors hover:bg-yt hover:text-white"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[10px] text-ink-muted">
+                      No media attached (text only)
+                    </span>
+                  )}
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {mediaAssets.map((asset) => {
+                    const isSelected = asset.id === selectedMediaId;
+                    return (
+                      <div
+                        key={asset.id}
+                        className={`relative flex shrink-0 items-center gap-1.5 rounded-lg border pr-1.5 transition-all ${
+                          isSelected
+                            ? "border-accent bg-surface-elevated ring-1 ring-accent/40"
+                            : "border-border bg-surface hover:border-border-strong"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMediaByPlatform((prev) => ({
+                              ...prev,
+                              [activeTab]: isSelected ? "" : asset.id,
+                            }));
+                            setSlideIndex(0);
+                          }}
+                          className="flex items-center gap-2.5 px-2.5 py-2 text-left"
+                        >
+                          <div
+                            className="flex h-8 w-11 items-center justify-center rounded-md text-white"
+                            style={{
+                              background: `linear-gradient(135deg, ${asset.accentFrom}, ${asset.accentTo})`,
+                            }}
+                          >
+                            {asset.type === "video" ? (
+                              <Film className="h-3.5 w-3.5" />
+                            ) : asset.type === "pdf" ? (
+                              <FileText className="h-3.5 w-3.5" />
+                            ) : (
+                              <ImageIcon className="h-3.5 w-3.5" />
+                            )}
+                          </div>
+                          <div className="max-w-[150px]">
+                            <div
+                              className="truncate text-xs font-medium text-ink"
+                              title={asset.name}
+                            >
+                              {asset.name}
+                            </div>
+                            <div className="font-mono text-[10px] text-ink-muted">
+                              {asset.aspect} · {asset.size}
+                              {asset.duration ? ` · ${asset.duration}` : ""}
+                            </div>
+                          </div>
+                        </button>
+                        {isSelected && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMediaByPlatform((prev) => ({
+                                ...prev,
+                                [activeTab]: "",
+                              }))
+                            }
+                            title={`Remove ${asset.name}`}
+                            aria-label={`Remove ${asset.name}`}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-yt/20 hover:text-yt"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Live Native Preview Column */}
+          <div className="flex flex-col lg:col-span-5">
+            <div className="flex items-center justify-between border-b border-border bg-surface-elevated/40 px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-status-live" />
+                <span className="text-xs font-semibold text-ink">
+                  {PLATFORM_META[activeTab].label} preview
+                </span>
+              </div>
+              <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink-secondary ring-1 ring-border">
+                {activeFormat}
+              </span>
+            </div>
+
+            <div className="studio-dot-grid flex flex-1 items-center justify-center p-5">
+              {activeTab === "youtube" && (
+                <div className="w-full max-w-[360px] overflow-hidden rounded-xl border border-border bg-surface-elevated shadow-xl">
+                  <div
+                    className={`relative flex items-center justify-center overflow-hidden bg-black text-white ${
+                      activeFormat === "YT Short"
+                        ? "mx-auto aspect-[9/14] max-w-[220px]"
+                        : "aspect-video"
+                    }`}
+                    style={
+                      !selectedMedia.previewUrl
+                        ? {
+                            background: `linear-gradient(135deg, ${selectedMedia.accentFrom}, ${selectedMedia.accentTo})`,
+                          }
+                        : undefined
+                    }
+                  >
+                    {selectedMedia.type === "video" && selectedMedia.previewUrl ? (
+                      <video
+                        key={selectedMedia.id}
+                        src={selectedMedia.previewUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-contain bg-black"
+                      />
+                    ) : selectedMedia.type === "image" && selectedMedia.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedMedia.previewUrl}
+                        alt={selectedMedia.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 backdrop-blur-xs">
+                          <Play className="ml-0.5 h-5 w-5 fill-white text-white" />
+                        </div>
+                        <span className="absolute right-2.5 bottom-2.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-medium">
+                          {activeFormat === "YT Short"
+                            ? "0:54"
+                            : (selectedMedia.duration ?? "Video")}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="p-3.5">
+                    <div className="flex gap-3">
+                      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full">
+                        <ChannelAvatar
+                          src={previewAccount?.avatarUrl}
+                          initials={previewInitials}
+                          alt={previewName}
+                          className="h-8 w-8"
+                          fallbackClassName="bg-yt text-xs font-bold text-white"
+                        />
+                        <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-surface-elevated bg-yt text-white">
+                          <PlatformIcon platform="youtube" className="h-2 w-2" />
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="line-clamp-2 text-sm font-semibold leading-snug text-ink">
+                          {title || "Untitled video"}
+                        </h4>
+                        <p className="mt-1 truncate text-[11px] text-ink-muted">
+                          {previewName} · Scheduled premiere
+                        </p>
+                        <p className="mt-2 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-ink-secondary">
+                          {currentCaption}
+                        </p>
+                        {firstComments.youtube && (
+                          <p className="mt-2 rounded-md bg-canvas px-2 py-1.5 text-[11px] text-ink-muted">
+                            <span className="font-semibold text-ink-secondary">
+                              Auto first comment:
+                            </span>{" "}
+                            {firstComments.youtube}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "instagram" && (
+                <div className="w-full max-w-[310px] overflow-hidden rounded-[22px] border border-border-strong bg-surface-elevated shadow-xl">
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex h-7 w-7 items-center justify-center rounded-full">
+                        <ChannelAvatar
+                          src={previewAccount?.avatarUrl}
+                          initials={previewInitials}
+                          alt={previewName}
+                          className="h-7 w-7"
+                          fallbackClassName="bg-ig text-[11px] font-bold text-white"
+                        />
+                        <span className="absolute -right-0.5 -bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-surface-elevated bg-ig text-white">
+                          <PlatformIcon platform="instagram" className="h-2 w-2" />
+                        </span>
+                      </div>
+                      <div>
+                        <div className="text-xs font-semibold text-ink">
+                          {previewHandle}
+                        </div>
+                        <div className="text-[10px] text-ink-muted">
+                          {previewName}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10px] text-ink-muted">
+                      •••
+                    </span>
+                  </div>
+
+                  <div
+                    className={`relative flex flex-col items-center justify-center overflow-hidden bg-black text-center text-white ${
+                      activeFormat === "IG Reel" || activeFormat === "IG Story"
+                        ? "aspect-[9/13]"
+                        : "aspect-[4/4.2]"
+                    }`}
+                    style={
+                      !selectedMedia.previewUrl
+                        ? {
+                            background: `linear-gradient(145deg, ${selectedMedia.accentFrom}, ${selectedMedia.accentTo})`,
+                          }
+                        : undefined
+                    }
+                  >
+                    {selectedMedia.type === "video" && selectedMedia.previewUrl ? (
+                      <video
+                        key={selectedMedia.id}
+                        src={selectedMedia.previewUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-contain bg-black"
+                      />
+                    ) : selectedMedia.type === "image" && selectedMedia.previewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedMedia.previewUrl}
+                        alt={selectedMedia.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="px-6">
+                        <span className="rounded-full bg-black/45 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+                          {activeFormat} · {slideIndex + 1}/5
+                        </span>
+                        <p className="mt-3 font-display text-base font-semibold leading-snug">
+                          {selectedMedia.name}
+                        </p>
+                      </div>
+                    )}
+                    {activeFormat === "IG Carousel" && !selectedMedia.previewUrl && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSlideIndex((i) => (i > 0 ? i - 1 : 4))
+                          }
+                          className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1 text-white hover:bg-black/75"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSlideIndex((i) => (i < 4 ? i + 1 : 0))
+                          }
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1 text-white hover:bg-black/75"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="p-3">
+                    <div className="mb-2 flex items-center justify-between text-ink-secondary">
+                      <div className="flex items-center gap-3">
+                        <Heart className="h-4 w-4" />
+                        <MessageCircle className="h-4 w-4" />
+                        <Send className="h-4 w-4" />
+                      </div>
+                      <Bookmark className="h-4 w-4" />
+                    </div>
+                    <p className="line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-ink">
+                      <span className="mr-1 font-semibold">{previewHandle}</span>
+                      {currentCaption}
+                    </p>
+                    {firstComments.instagram && (
+                      <p className="mt-2 rounded-md bg-canvas px-2 py-1.5 text-[11px] text-ink-muted">
+                        <span className="font-semibold text-ink-secondary">
+                          First comment:
+                        </span>{" "}
+                        {firstComments.instagram}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "linkedin" && (
+                <div className="w-full max-w-[360px] overflow-hidden rounded-xl border border-border bg-surface-elevated shadow-xl">
+                  <div className="flex items-center gap-2.5 p-3.5 pb-2">
+                    <div className="relative flex h-9 w-9 items-center justify-center rounded-full">
+                      <ChannelAvatar
+                        src={previewAccount?.avatarUrl}
+                        initials={previewInitials}
+                        alt={previewName}
+                        className="h-9 w-9"
+                        fallbackClassName="bg-li text-xs font-bold text-white"
+                      />
+                      <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-surface-elevated bg-li text-white">
+                        <PlatformIcon platform="linkedin" className="h-2.5 w-2.5" />
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-ink">
+                        {previewName}
+                      </div>
+                      <div className="truncate text-[11px] text-ink-muted">
+                        {previewAccount?.accountType || "LinkedIn Profile"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-3.5 pb-3">
+                    <p className="line-clamp-5 whitespace-pre-line text-xs leading-relaxed text-ink-secondary">
+                      {isLinkedInArticle
+                        ? htmlToPlainText(currentCaption)
+                        : currentCaption}
+                    </p>
+                  </div>
+                  {activeFormat === "LI Article" && (
+                    <div className="mx-3.5 mb-3 overflow-hidden rounded-lg border border-border bg-canvas">
+                      {selectedMedia.type === "image" &&
+                      selectedMedia.previewUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={selectedMedia.previewUrl}
+                          alt={title || "Article thumbnail"}
+                          className="aspect-[1.91/1] w-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex aspect-[1.91/1] items-center justify-center text-white"
+                          style={{
+                            background: `linear-gradient(135deg, ${selectedMedia.accentFrom}, ${selectedMedia.accentTo})`,
+                          }}
+                        >
+                          <FileText className="h-6 w-6 opacity-85" />
+                        </div>
+                      )}
+                      <div className="p-3">
+                        <div className="truncate font-mono text-[10px] text-ink-muted">
+                          {articleUrl
+                            ? articleUrl.replace(/^https?:\/\//, "").split("/")[0]
+                            : "yourblog.com"}
+                        </div>
+                        <div className="mt-0.5 line-clamp-2 text-xs font-semibold text-ink">
+                          {title || "Your Article Headline"}
+                        </div>
+                        {articleDescription && (
+                          <p className="mt-1 line-clamp-2 text-[11px] text-ink-muted">
+                            {articleDescription}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {activeFormat === "LI PDF" && (
+                    <div
+                      className="mx-3.5 mb-3 flex aspect-[16/10] flex-col justify-between rounded-lg p-4 text-white"
+                      style={{
+                        background: `linear-gradient(135deg, ${selectedMedia.accentFrom}, ${selectedMedia.accentTo})`,
+                      }}
+                    >
+                      <div className="flex items-center justify-between font-mono text-[10px] uppercase opacity-80">
+                        <span>PDF Document</span>
+                        <span>{slideIndex + 1} / 8</span>
+                      </div>
+                      <div className="font-display text-sm font-semibold leading-snug">
+                        {slideIndex === 0
+                          ? "7 Lessons Shipping a Multi-Platform Scheduler"
+                          : `Slide ${slideIndex + 1}: Durable Workflows vs Cron Polling`}
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="truncate font-mono text-[10px] opacity-80">
+                          {selectedMedia.name}
+                        </span>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSlideIndex((i) => (i > 0 ? i - 1 : 7))
+                            }
+                            className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] hover:bg-black/60"
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSlideIndex((i) => (i < 7 ? i + 1 : 0))
+                            }
+                            className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] hover:bg-black/60"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-around border-t border-border px-2 py-2 text-[11px] text-ink-muted">
+                    <span className="inline-flex items-center gap-1">
+                      <ThumbsUp className="h-3.5 w-3.5" /> Like
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageCircle className="h-3.5 w-3.5" /> Comment
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Repeat2 className="h-3.5 w-3.5" /> Repost
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Send className="h-3.5 w-3.5" /> Send
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 divide-x divide-border border-t border-border bg-surface-elevated/40 text-center">
+              <div className="px-2 py-2">
+                <div className="font-mono text-[11px] font-semibold text-ink">
+                  {selectedMedia?.aspect}
+                </div>
+                <div className="text-[10px] text-ink-muted">Aspect</div>
+              </div>
+              <div className="px-2 py-2">
+                <div className="font-mono text-[11px] font-semibold text-status-live">
+                  Presigned OK
+                </div>
+                <div className="text-[10px] text-ink-muted">Neon Storage</div>
+              </div>
+              <div className="px-2 py-2">
+                <div className="font-mono text-[11px] font-semibold text-accent-hover">
+                  CF Workflow
+                </div>
+                <div className="text-[10px] text-ink-muted">Auto-retry 3×</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer Actions */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-elevated/60 px-5 py-3.5">
+          <div className="flex items-center gap-2 text-xs text-ink-muted">
+            <CheckCircle2 className="h-4 w-4 text-status-live" />
+            <span>
+              {selectedAccountIds.length === 0 ? (
+                "Connect a channel first to schedule or publish"
+              ) : (
+                <>
+                  Targeting{" "}
+                  <strong className="font-semibold text-ink">
+                    {selectedAccountIds.length}{" "}
+                    {selectedAccountIds.length === 1 ? "channel" : "channels"}
+                  </strong>{" "}
+                  via Cloudflare Workflow
+                </>
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {editingPost && onDeletePost && (
+              <button
+                type="button"
+                disabled={Boolean(submittingMode)}
+                onClick={handleDelete}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-yt/35 bg-yt-soft px-3.5 py-2 text-xs font-semibold text-yt hover:bg-yt hover:text-white disabled:opacity-50"
+              >
+                {submittingMode === "delete" && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {submittingMode === "delete" ? "Deleting..." : "Delete"}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={
+                Boolean(submittingMode) ||
+                editingPost?.source === "external_sync"
+              }
+              onClick={() => handleAction("draft")}
+              className="rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-semibold text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-50"
+            >
+              {submittingMode === "draft" ? "Saving..." : "Save draft"}
+            </button>
+            <button
+              type="button"
+              disabled={
+                Boolean(submittingMode) ||
+                overLimit ||
+                selectedAccountIds.length === 0 ||
+                editingPost?.source === "external_sync"
+              }
+              onClick={() => handleAction("now")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle disabled:opacity-50"
+            >
+              {submittingMode === "now" && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
+              {submittingMode === "now" ? "Publishing..." : "Publish now"}
+            </button>
+            <button
+              type="button"
+              disabled={
+                Boolean(submittingMode) ||
+                overLimit ||
+                selectedAccountIds.length === 0 ||
+                editingPost?.source === "external_sync"
+              }
+              onClick={() => handleAction("schedule")}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-50"
+            >
+              {submittingMode === "schedule" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CalendarClock className="h-3.5 w-3.5" />
+              )}
+              {submittingMode === "schedule"
+                ? "Scheduling..."
+                : editingPost
+                  ? "Update schedule"
+                  : "Schedule post"}
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    {/* Animated Full-Width Docked Bottom Bar when Minimized */}
+    <div
+      role="region"
+      aria-label="Minimized Post Composer Bar"
+      aria-hidden={!minimized}
+      className={`fixed inset-x-0 bottom-0 z-50 border-t border-accent/45 bg-surface-elevated/95 shadow-[0_-10px_36px_rgba(0,0,0,0.55)] backdrop-blur-md transition-all duration-300 ease-out ${
+        minimized
+          ? "translate-y-0 opacity-100"
+          : "pointer-events-none translate-y-full opacity-0"
+      }`}
+    >
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-left"
+        >
+          {/* Selected Accounts Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {selectedAccounts.map((acc) => {
+              const meta = PLATFORM_META[acc.platform];
+              return (
+                <span
+                  key={acc.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-canvas py-0.5 pr-2.5 pl-1 text-[11px] font-medium text-ink"
+                >
+                  <ChannelAvatar
+                    src={acc.avatarUrl}
+                    initials={acc.avatarInitials}
+                    alt={acc.name}
+                    className="h-4.5 w-4.5"
+                    fallbackClassName={`${meta.barClass} text-[9px] font-bold text-white`}
+                  />
+                  <span className="max-w-[110px] truncate">{acc.name}</span>
+                </span>
+              );
+            })}
+          </div>
+
+          <span className="hidden h-4 w-px bg-border-strong sm:inline-block" />
+
+          {/* Post Title / Snippet */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-hover">
+                {editingPost ? "EDITING" : "DRAFT"}
+              </span>
+              <span className="truncate text-xs font-semibold text-ink">
+                {title.trim() || activeCaptionSnippet || "Untitled post"}
+              </span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-muted">
+              <span>
+                {selectedPlatforms
+                  .map((p) => formatByPlatform[p])
+                  .join(" · ")}
+              </span>
+              {selectedMedia && selectedMedia.id !== "placeholder" && (
+                <>
+                  <span>·</span>
+                  <span className="inline-flex max-w-[180px] items-center gap-1 truncate text-ink-secondary">
+                    <Paperclip className="h-2.5 w-2.5 shrink-0" />
+                    {selectedMedia.name}
+                  </span>
+                </>
+              )}
+              <span>·</span>
+              <span className="inline-flex items-center gap-1 text-accent-hover">
+                <CalendarClock className="h-2.5 w-2.5" />
+                {dateKey} {timeSlot}
+              </span>
+            </div>
+          </div>
+        </button>
+
+        {/* Bar Actions */}
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMinimized(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            Resume
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close composer"
+            aria-label="Close composer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-canvas text-ink-muted transition-colors hover:border-yt/40 hover:text-yt"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  </>
+  );
+}
