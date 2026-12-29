@@ -3,13 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  User,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  Loader2,
+} from "lucide-react";
 import { getAuthClient } from "@/lib/auth/client";
+import { AuthShell } from "@/components/auth-shell";
 
 export default function SignUpPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -32,39 +43,29 @@ export default function SignUpPage() {
       router.push("/");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create account.");
+      setError(
+        err instanceof Error ? err.message : "Could not create account."
+      );
       setLoading(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-7 shadow-2xl">
-        <div className="mb-6 flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo.png"
-            alt="Social Bird"
-            className="h-10 w-10 rounded-xl border border-accent/40 shadow-[0_0_20px_rgba(124,58,237,0.35)]"
-          />
-          <div>
-            <h1 className="font-display text-lg font-bold text-ink">
-              Create your studio
-            </h1>
-            <p className="text-xs text-ink-muted">
-              Powered by Neon Auth &amp; Lakebase Postgres
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div>
-            <label
-              htmlFor="name"
-              className="mb-1.5 block text-xs font-medium text-ink-secondary"
-            >
-              Your name
-            </label>
+    <AuthShell
+      mode="sign-up"
+      title="Create your studio"
+      subtitle="Connect YouTube, Instagram, and LinkedIn in under two minutes."
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div>
+          <label
+            htmlFor="name"
+            className="mb-1.5 block text-xs font-medium text-ink-secondary"
+          >
+            Full name
+          </label>
+          <div className="relative">
+            <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               id="name"
               type="text"
@@ -72,18 +73,21 @@ export default function SignUpPage() {
               autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Aakash Verma"
-              className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
+              placeholder="Aakash Anand"
+              className="w-full rounded-xl border border-border bg-canvas py-2.5 pr-3.5 pl-10 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
             />
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-1.5 block text-xs font-medium text-ink-secondary"
-            >
-              Email
-            </label>
+        <div>
+          <label
+            htmlFor="email"
+            className="mb-1.5 block text-xs font-medium text-ink-secondary"
+          >
+            Email address
+          </label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               id="email"
               type="email"
@@ -92,58 +96,83 @@ export default function SignUpPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@studio.com"
-              className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
+              className="w-full rounded-xl border border-border bg-canvas py-2.5 pr-3.5 pl-10 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
             />
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-1.5 block text-xs font-medium text-ink-secondary"
-            >
-              Password
-            </label>
+        <div>
+          <label
+            htmlFor="password"
+            className="mb-1.5 block text-xs font-medium text-ink-secondary"
+          >
+            Password
+          </label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               id="password"
-              type="password"
+              type={showPassword ? "text" : "password"}
               required
               minLength={8}
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"
-              className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
+              className="w-full rounded-xl border border-border bg-canvas py-2.5 pr-10 pl-10 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
             />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-yt/35 bg-yt-soft px-3 py-2 text-xs text-yt"
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute top-1/2 right-3 -translate-y-1/2 rounded-md p-1 text-ink-muted hover:text-ink"
             >
-              {error}
-            </div>
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-yt/35 bg-yt-soft px-3.5 py-2.5 text-xs font-medium text-yt"
+          >
+            {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(124,58,237,0.35)] transition-colors hover:bg-accent-hover disabled:opacity-60"
+        >
+          {loading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Creating studio...
+            </>
+          ) : (
+            <>
+              Create account
+              <ArrowRight className="h-4 w-4" />
+            </>
           )}
+        </button>
+      </form>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="mt-1 w-full rounded-lg bg-accent py-2.5 text-sm font-semibold text-white shadow-[0_0_18px_rgba(124,58,237,0.35)] transition-colors hover:bg-accent-hover disabled:opacity-60"
-          >
-            {loading ? "Creating studio..." : "Create account"}
-          </button>
-        </form>
-
-        <p className="mt-5 text-center text-xs text-ink-muted">
-          Already have an account?{" "}
-          <Link
-            href="/auth/sign-in"
-            className="font-semibold text-accent-hover hover:underline"
-          >
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      <p className="mt-6 text-center text-xs text-ink-muted">
+        Already have an account?{" "}
+        <Link
+          href="/auth/sign-in"
+          className="font-semibold text-accent-hover hover:underline"
+        >
+          Sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }
