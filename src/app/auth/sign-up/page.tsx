@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getAuthClient } from "@/lib/auth/client";
 import { AuthShell } from "@/components/auth-shell";
+import { EmailOtpStep } from "@/components/email-otp-step";
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -21,6 +22,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -30,7 +32,7 @@ export default function SignUpPage() {
     setLoading(true);
     try {
       const client = await getAuthClient();
-      const { error: authError } = await client.signUp.email({
+      const { data, error: authError } = await client.signUp.email({
         name,
         email,
         password,
@@ -40,6 +42,24 @@ export default function SignUpPage() {
         setLoading(false);
         return;
       }
+
+      // If Neon Auth requires email verification, show the 6-digit OTP step
+      const userObj = (data as { user?: { emailVerified?: boolean } } | null)
+        ?.user;
+      if (userObj && userObj.emailVerified === false) {
+        setNeedsVerification(true);
+        setLoading(false);
+        return;
+      }
+
+      // Even if userObj wasn't returned, check if a live session exists
+      const sessionRes = await client.getSession();
+      if (!sessionRes.data?.user) {
+        setNeedsVerification(true);
+        setLoading(false);
+        return;
+      }
+
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -53,10 +73,24 @@ export default function SignUpPage() {
   return (
     <AuthShell
       mode="sign-up"
-      title="Create your studio"
-      subtitle="Connect YouTube, Instagram, and LinkedIn in under two minutes."
+      title={needsVerification ? "Verify your email" : "Create your studio"}
+      subtitle={
+        needsVerification
+          ? "Enter the 6-digit code sent to your inbox to finish setting up."
+          : "Connect YouTube, Instagram, and LinkedIn in under two minutes."
+      }
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      {needsVerification ? (
+        <EmailOtpStep
+          email={email}
+          onBack={() => {
+            setNeedsVerification(false);
+            setError(null);
+          }}
+        />
+      ) : (
+        <>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
           <label
             htmlFor="name"
@@ -173,6 +207,8 @@ export default function SignUpPage() {
           Sign in
         </Link>
       </p>
+        </>
+      )}
     </AuthShell>
   );
 }

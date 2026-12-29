@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2 } from "lucide-react";
 import { getAuthClient } from "@/lib/auth/client";
 import { AuthShell } from "@/components/auth-shell";
+import { EmailOtpStep } from "@/components/email-otp-step";
 
 export default function SignInPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -26,6 +28,22 @@ export default function SignInPage() {
         password,
       });
       if (authError) {
+        const msg = (authError.message || "").toLowerCase();
+        const code = String(
+          (authError as { code?: string }).code || ""
+        ).toLowerCase();
+        if (
+          msg.includes("verif") ||
+          code.includes("email_not_verified") ||
+          (authError as { status?: number }).status === 403
+        ) {
+          await client.emailOtp
+            .sendVerificationOtp({ email, type: "email-verification" })
+            .catch(() => {});
+          setNeedsVerification(true);
+          setLoading(false);
+          return;
+        }
         setError(authError.message || "Invalid email or password.");
         setLoading(false);
         return;
@@ -41,10 +59,24 @@ export default function SignInPage() {
   return (
     <AuthShell
       mode="sign-in"
-      title="Welcome back"
-      subtitle="Sign in to access your scheduled queue and connected channels."
+      title={needsVerification ? "Verify your email" : "Welcome back"}
+      subtitle={
+        needsVerification
+          ? "Your email isn't verified yet. Enter the 6-digit code we just sent."
+          : "Sign in to access your scheduled queue and connected channels."
+      }
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      {needsVerification ? (
+        <EmailOtpStep
+          email={email}
+          onBack={() => {
+            setNeedsVerification(false);
+            setError(null);
+          }}
+        />
+      ) : (
+        <>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
           <label
             htmlFor="email"
@@ -138,6 +170,8 @@ export default function SignInPage() {
           Create an account
         </Link>
       </p>
+        </>
+      )}
     </AuthShell>
   );
 }
