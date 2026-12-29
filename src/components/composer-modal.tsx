@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   X,
   Sparkles,
@@ -24,6 +24,7 @@ import {
   Loader2,
   Minus,
   Maximize2,
+  UploadCloud,
 } from "lucide-react";
 import {
   getDateKeyInTz,
@@ -48,6 +49,7 @@ interface ComposerModalProps {
   editingPost?: ScheduledPost | null;
   onClose: () => void;
   onDeletePost?: (postTargetId: string) => Promise<void> | void;
+  onMediaUploaded?: (asset: MediaAsset) => void;
   onSavePost: (data: {
     editingPostId?: string;
     dateKey: string;
@@ -88,6 +90,7 @@ export function ComposerModal({
   editingPost,
   onClose,
   onDeletePost,
+  onMediaUploaded,
   onSavePost,
 }: ComposerModalProps) {
   const [dateKey, setDateKey] = useState(
@@ -193,6 +196,44 @@ export function ComposerModal({
     "schedule" | "now" | "draft" | "delete" | null
   >(null);
   const [minimized, setMinimized] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverDragging, setCoverDragging] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleCoverUpload(file: File) {
+    if (!file.type.startsWith("image/")) {
+      setCoverError("Please choose an image file (PNG, JPG, or WebP).");
+      return;
+    }
+    setCoverError(null);
+    setUploadingCover(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/media/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.asset) {
+        setCoverError(json.error || "Could not upload cover image.");
+        return;
+      }
+      onMediaUploaded?.(json.asset);
+      setMediaByPlatform((prev) => ({
+        ...prev,
+        linkedin: json.asset.id,
+      }));
+    } catch (err) {
+      setCoverError(
+        err instanceof Error ? err.message : "Could not upload cover image."
+      );
+    } finally {
+      setUploadingCover(false);
+      if (coverInputRef.current) coverInputRef.current.value = "";
+    }
+  }
 
   async function handleAction(mode: "schedule" | "now" | "draft") {
     if (submittingMode) return;
@@ -571,6 +612,157 @@ export function ComposerModal({
                   )}
                 </div>
               )}
+              {isLinkedInArticle && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="block text-xs font-medium text-ink-secondary">
+                      Article cover image{" "}
+                      <span className="font-normal text-ink-muted">
+                        (optional · 1.91:1 recommended)
+                      </span>
+                    </label>
+                    {selectedMediaId &&
+                      selectedMedia.type === "image" &&
+                      selectedMedia.previewUrl && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingCover}
+                            onClick={() => coverInputRef.current?.click()}
+                            className="text-[11px] font-medium text-accent-hover hover:underline"
+                          >
+                            Replace
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMediaByPlatform((prev) => ({
+                                ...prev,
+                                linkedin: "",
+                              }))
+                            }
+                            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-ink-muted hover:text-yt"
+                          >
+                            <X className="h-3 w-3" />
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                  </div>
+
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleCoverUpload(f);
+                    }}
+                    className="hidden"
+                  />
+
+                  {selectedMediaId &&
+                  selectedMedia.type === "image" &&
+                  selectedMedia.previewUrl ? (
+                    <div className="group relative overflow-hidden rounded-xl border border-border bg-canvas">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={selectedMedia.previewUrl}
+                        alt={selectedMedia.name}
+                        className="aspect-[2.1/1] w-full object-cover"
+                      />
+                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-95">
+                        <button
+                          type="button"
+                          disabled={uploadingCover}
+                          onClick={() => coverInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 rounded-lg bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-black/85"
+                        >
+                          <UploadCloud className="h-3 w-3" />
+                          {uploadingCover ? "Uploading..." : "Change cover"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMediaByPlatform((prev) => ({
+                              ...prev,
+                              linkedin: "",
+                            }))
+                          }
+                          title="Remove cover image"
+                          aria-label="Remove cover image"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-black/70 text-white backdrop-blur-xs transition-colors hover:bg-yt"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="absolute bottom-2 left-2.5 rounded bg-black/65 px-2 py-0.5 font-mono text-[10px] text-white">
+                        {selectedMedia.name}
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() =>
+                        !uploadingCover && coverInputRef.current?.click()
+                      }
+                      onKeyDown={(e) => {
+                        if (
+                          (e.key === "Enter" || e.key === " ") &&
+                          !uploadingCover
+                        ) {
+                          e.preventDefault();
+                          coverInputRef.current?.click();
+                        }
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "copy";
+                        setCoverDragging(true);
+                      }}
+                      onDragLeave={() => setCoverDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setCoverDragging(false);
+                        const f = e.dataTransfer.files?.[0];
+                        if (f) handleCoverUpload(f);
+                      }}
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${
+                        coverDragging
+                          ? "border-accent bg-accent-soft/25"
+                          : "border-border-strong bg-canvas/70 hover:border-accent/60 hover:bg-surface-elevated/60"
+                      }`}
+                    >
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent-hover ring-1 ring-accent/30">
+                        {uploadingCover ? (
+                          <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-4.5 w-4.5" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-ink">
+                          {uploadingCover
+                            ? "Uploading cover image to Neon..."
+                            : "Add a cover image to your article"}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-ink-muted">
+                          Drag &amp; drop an image here, click to upload, or
+                          pick one from Media below
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {coverError && (
+                    <p className="mt-1.5 text-[11px] font-medium text-yt">
+                      {coverError}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {(activeTab === "youtube" || isLinkedInArticle) && (
                 <div>
                   <label

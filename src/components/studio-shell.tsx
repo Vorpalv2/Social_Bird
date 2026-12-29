@@ -818,6 +818,10 @@ export function StudioShell() {
         editingPost={composerSeed.editingPost}
         onClose={() => setComposerOpen(false)}
         onDeletePost={handleDeletePost}
+        onMediaUploaded={(asset) => {
+          setMediaAssets((prev) => [asset, ...prev]);
+          showToast(`Uploaded cover image: ${asset.name}`);
+        }}
         onSavePost={handleSavePost}
       />
 
