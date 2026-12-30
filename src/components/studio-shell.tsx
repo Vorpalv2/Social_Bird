@@ -294,9 +294,11 @@ export function StudioShell() {
         showToast(
           extraAccountIds.length > 0
             ? `Updated post & scheduled on ${extraAccountIds.length} additional channel(s)`
-            : json.remoteUpdated
-              ? "Updated in Social Bird & YouTube Studio"
-              : "Updated post in Neon Postgres"
+            : data.mode === "draft"
+              ? `Saved draft on calendar (${data.dateKey} · ${data.timeSlot})`
+              : json.remoteUpdated
+                ? "Updated in Social Bird & YouTube Studio"
+                : "Updated post in Neon Postgres"
         );
         return;
       }
@@ -318,7 +320,7 @@ export function StudioShell() {
         data.mode === "now"
           ? `Triggered ${json.posts.length} publishing workflow(s)`
           : data.mode === "draft"
-            ? `Saved ${json.posts.length} draft(s) to Neon Postgres`
+            ? `Saved ${json.posts.length} draft(s) on calendar (${data.dateKey} · ${data.timeSlot})`
             : `Scheduled ${json.posts.length} post(s) on ${data.dateKey} at ${data.timeSlot}`
       );
     } catch (err) {
@@ -899,16 +901,17 @@ export function StudioShell() {
           setMediaAssets((prev) => [asset, ...prev]);
           showToast(`Uploaded cover image: ${asset.name}`);
         }}
+        onNotify={showToast}
         onSavePost={handleSavePost}
       />
 
       {toast && (
         <div
           role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-lg border border-accent/40 bg-surface-elevated px-4 py-2.5 text-xs font-medium text-ink shadow-xl"
+          className="fixed right-5 bottom-5 z-[70] flex max-w-md items-start gap-2.5 rounded-lg border border-accent/40 bg-surface-elevated px-4 py-2.5 text-xs font-medium leading-relaxed text-ink shadow-xl"
         >
-          <CheckCircle2 className="h-4 w-4 text-status-live" />
-          {toast}
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-live" />
+          <span>{toast}</span>
         </div>
       )}
     </div>

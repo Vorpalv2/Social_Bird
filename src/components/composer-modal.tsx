@@ -50,6 +50,7 @@ interface ComposerModalProps {
   onClose: () => void;
   onDeletePost?: (postTargetId: string) => Promise<void> | void;
   onMediaUploaded?: (asset: MediaAsset) => void;
+  onNotify?: (message: string) => void;
   onSavePost: (data: {
     editingPostId?: string;
     dateKey: string;
@@ -91,6 +92,7 @@ export function ComposerModal({
   onClose,
   onDeletePost,
   onMediaUploaded,
+  onNotify,
   onSavePost,
 }: ComposerModalProps) {
   const [dateKey, setDateKey] = useState(
@@ -569,12 +571,21 @@ export function ComposerModal({
                   <button
                     key={fmt}
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setFormatByPlatform((prev) => ({
                         ...prev,
                         [activeTab]: fmt,
-                      }))
-                    }
+                      }));
+                      if (
+                        activeTab === "linkedin" &&
+                        fmt === "LI Article" &&
+                        activeFormat !== "LI Article"
+                      ) {
+                        onNotify?.(
+                          "LinkedIn's API doesn't support native Pulse articles. Add an Article URL for a link card, or use 'Save draft on calendar' to copy & paste into LinkedIn's Write Article editor later."
+                        );
+                      }
+                    }}
                     className={`rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition-colors ${
                       activeFormat === fmt
                         ? "bg-accent text-white"
@@ -873,6 +884,15 @@ export function ComposerModal({
               {activeTab === "linkedin" &&
                 formatByPlatform.linkedin === "LI Article" && (
                   <div className="flex flex-col gap-3 rounded-xl border border-li/30 bg-li/5 p-3.5">
+                    <p className="text-[11px] leading-relaxed text-ink-secondary">
+                      LinkedIn&apos;s API doesn&apos;t support auto-publishing
+                      native Pulse articles. Use{" "}
+                      <strong className="font-semibold text-ink">
+                        Save draft on calendar
+                      </strong>{" "}
+                      below to keep it scheduled for copy &amp; paste later, or
+                      add an Article URL to publish a link card.
+                    </p>
                     <div>
                       <label
                         htmlFor="modal-li-article-url"
@@ -1481,9 +1501,27 @@ export function ComposerModal({
                 editingPost?.source === "external_sync"
               }
               onClick={() => handleAction("draft")}
-              className="rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-semibold text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-50"
+              title={
+                isLinkedInArticle
+                  ? `Save this article on the calendar (${dateKey} · ${timeSlot}) as a draft to copy & paste into LinkedIn later`
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                isLinkedInArticle
+                  ? "border-accent/45 bg-accent-soft text-accent-hover hover:bg-accent hover:text-white"
+                  : "border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink"
+              }`}
             >
-              {submittingMode === "draft" ? "Saving..." : "Save draft"}
+              {submittingMode === "draft" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : isLinkedInArticle ? (
+                <Bookmark className="h-3.5 w-3.5" />
+              ) : null}
+              {submittingMode === "draft"
+                ? "Saving..."
+                : isLinkedInArticle
+                  ? "Save draft on calendar"
+                  : "Save draft"}
             </button>
             <button
               type="button"
