@@ -9,7 +9,10 @@ import {
   deleteYouTubeVideo,
   updateYouTubeVideoSchedule,
 } from "@/lib/publishers/youtube";
-import { scheduleWorkflowForTarget } from "@/lib/scheduler";
+import {
+  scheduleWorkflowForTarget,
+  triggerImmediatePublish,
+} from "@/lib/scheduler";
 
 function snapToCalendarRow(exactTime: string): string {
   const hour = Number(exactTime.split(":")[0] || "15");
@@ -197,6 +200,17 @@ export async function PATCH(
       })
       .where(eq(postTargets.id, id))
       .returning();
+
+    // Trigger immediate publish when user clicks "Publish now" on an existing draft/scheduled/failed post
+    if (body.mode === "now") {
+      const runId = await triggerImmediatePublish(id);
+      if (runId) {
+        await db
+          .update(postTargets)
+          .set({ workflowRunId: runId, lastError: null })
+          .where(eq(postTargets.id, id));
+      }
+    }
 
     // Re-register sleeping Cloudflare Workflow for the new scheduledAt time (stale ones exit automatically)
     if (
