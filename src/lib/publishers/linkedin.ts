@@ -1,6 +1,6 @@
 import type { LivePublishInput, LivePublishOutput } from "./types";
 
-const LINKEDIN_VERSION = "202411";
+const LINKEDIN_VERSION = "202611";
 
 function linkedInHeaders(accessToken: string) {
   return {
