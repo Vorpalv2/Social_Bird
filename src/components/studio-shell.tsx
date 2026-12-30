@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Sun,
   Moon,
+  X,
 } from "lucide-react";
 import { getAuthClient } from "@/lib/auth/client";
 import type {
@@ -66,7 +67,12 @@ export function StudioShell() {
     editingPost?: ScheduledPost | null;
   }>({ key: "init" });
 
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    visible: boolean;
+  } | null>(null);
+  const toastHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     if (typeof window === "undefined") return "dark";
@@ -89,11 +95,37 @@ export function StudioShell() {
     });
   }
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    setTimeout(() => {
-      setToast((curr) => (curr === message ? null : curr));
-    }, 5500);
+  const dismissToast = useCallback(() => {
+    if (toastHideTimerRef.current) clearTimeout(toastHideTimerRef.current);
+    if (toastClearTimerRef.current) clearTimeout(toastClearTimerRef.current);
+    setToast((curr) => (curr ? { ...curr, visible: false } : null));
+    toastClearTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 320);
+  }, []);
+
+  const showToast = useCallback(
+    (message: string) => {
+      if (toastHideTimerRef.current) clearTimeout(toastHideTimerRef.current);
+      if (toastClearTimerRef.current) clearTimeout(toastClearTimerRef.current);
+      setToast({ message, visible: false });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setToast({ message, visible: true });
+        });
+      });
+      toastHideTimerRef.current = setTimeout(() => {
+        dismissToast();
+      }, 6000);
+    },
+    [dismissToast]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastHideTimerRef.current) clearTimeout(toastHideTimerRef.current);
+      if (toastClearTimerRef.current) clearTimeout(toastClearTimerRef.current);
+    };
   }, []);
 
   const loadStudio = useCallback(async () => {
@@ -908,10 +940,25 @@ export function StudioShell() {
       {toast && (
         <div
           role="status"
-          className="fixed right-5 bottom-5 z-[70] flex max-w-md items-start gap-2.5 rounded-lg border border-accent/40 bg-surface-elevated px-4 py-2.5 text-xs font-medium leading-relaxed text-ink shadow-xl"
+          aria-live="polite"
+          className={`fixed top-5 right-5 z-[70] flex w-[calc(100vw-2.5rem)] max-w-lg items-start gap-3 rounded-xl border border-accent/45 bg-surface-elevated/95 px-5 py-4 text-sm font-medium leading-relaxed text-ink shadow-[0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur-md transition-all duration-300 ease-out ${
+            toast.visible
+              ? "translate-x-0 translate-y-0 scale-100 opacity-100"
+              : "pointer-events-none translate-x-8 -translate-y-2 scale-95 opacity-0"
+          }`}
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-live" />
-          <span>{toast}</span>
+          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-status-live/15 text-status-live ring-1 ring-status-live/30">
+            <CheckCircle2 className="h-4.5 w-4.5" />
+          </div>
+          <span className="flex-1 pt-0.5">{toast.message}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>
