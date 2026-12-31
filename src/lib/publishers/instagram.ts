@@ -5,6 +5,84 @@ const GRAPH_BASE = "https://graph.facebook.com/v21.0";
 export async function createInstagramContainer(
   input: LivePublishInput
 ): Promise<{ containerId: string; isVideo: boolean }> {
+  // Multi-slide Instagram Carousel (2–10 items): child containers -> parent CAROUSEL container
+  if (
+    input.format === "IG Carousel" &&
+    input.carouselItems &&
+    input.carouselItems.length >= 2
+  ) {
+    const slides = input.carouselItems.slice(0, 10);
+    const childIds: string[] = [];
+
+    for (let i = 0; i < slides.length; i++) {
+      const slide = slides[i];
+      const slideIsVideo = Boolean(slide.mimeType?.startsWith("video/"));
+      const childParams = new URLSearchParams({
+        access_token: input.accessToken,
+        is_carousel_item: "true",
+      });
+      if (slideIsVideo) {
+        childParams.set("media_type", "VIDEO");
+        childParams.set("video_url", slide.url);
+      } else {
+        childParams.set("image_url", slide.url);
+      }
+
+      const childRes = await fetch(
+        `${GRAPH_BASE}/${input.externalAccountId}/media`,
+        { method: "POST", body: childParams }
+      );
+      const childJson = await childRes.json();
+      if (!childRes.ok || !childJson.id) {
+        throw new Error(
+          `Instagram carousel slide ${i + 1} failed: ${childJson.error?.message || JSON.stringify(childJson)}`
+        );
+      }
+
+      const childId = childJson.id as string;
+
+      // Video child items must finish processing before attaching to parent CAROUSEL container
+      if (slideIsVideo) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const st = await checkInstagramContainerStatus(
+            childId,
+            input.accessToken
+          );
+          if (st === "FINISHED") break;
+          if (st === "ERROR" || st === "EXPIRED") {
+            throw new Error(
+              `Instagram carousel video slide ${i + 1} failed processing (${st}).`
+            );
+          }
+          await new Promise((r) => setTimeout(r, 4000));
+        }
+      }
+
+      childIds.push(childId);
+    }
+
+    const parentParams = new URLSearchParams({
+      access_token: input.accessToken,
+      media_type: "CAROUSEL",
+      children: childIds.join(","),
+      caption: input.caption || input.title,
+    });
+
+    const parentRes = await fetch(
+      `${GRAPH_BASE}/${input.externalAccountId}/media`,
+      { method: "POST", body: parentParams }
+    );
+    const parentJson = await parentRes.json();
+    if (!parentRes.ok || !parentJson.id) {
+      throw new Error(
+        `Instagram carousel container creation failed: ${parentJson.error?.message || JSON.stringify(parentJson)}`
+      );
+    }
+
+    // Returning isVideo: true ensures the runner polls parent container readiness before media_publish
+    return { containerId: parentJson.id as string, isVideo: true };
+  }
+
   if (!input.mediaUrl) {
     throw new Error(
       "Instagram publishing requires an attached image or video asset."

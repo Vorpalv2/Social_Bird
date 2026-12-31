@@ -7,13 +7,26 @@ import {
   Image as ImageIcon,
   FileText,
   ArrowRight,
+  ArrowUpDown,
   HardDrive,
   LayoutGrid,
   List,
   Loader2,
   Trash2,
+  Search,
+  Pencil,
+  Check,
+  X,
 } from "lucide-react";
 import { formatShortDate, type MediaAsset } from "@/lib/types";
+
+type MediaSortOption =
+  | "date_desc"
+  | "date_asc"
+  | "size_desc"
+  | "size_asc"
+  | "name_asc"
+  | "name_desc";
 
 const STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB Neon Object Storage free tier
 
@@ -42,6 +55,7 @@ interface MediaVaultViewProps {
   onUploadSuccess: (asset: MediaAsset) => void;
   onUploadError: (message: string) => void;
   onUseInComposer: (assetId: string) => void;
+  onRenameAsset: (assetId: string, newName: string) => Promise<void> | void;
   onDeleteAsset: (assetId: string) => Promise<void> | void;
   onEmptyStorage: () => Promise<void> | void;
 }
@@ -51,19 +65,52 @@ export function MediaVaultView({
   onUploadSuccess,
   onUploadError,
   onUseInComposer,
+  onRenameAsset,
   onDeleteAsset,
   onEmptyStorage,
 }: MediaVaultViewProps) {
   const [filter, setFilter] = useState<"all" | "video" | "image" | "pdf">("all");
+  const [sortBy, setSortBy] = useState<MediaSortOption>("date_desc");
+  const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [emptying, setEmptying] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dragCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function startRename(asset: MediaAsset) {
+    setEditingId(asset.id);
+    setEditingName(asset.name);
+  }
+
+  function cancelRename() {
+    setEditingId(null);
+    setEditingName("");
+  }
+
+  async function submitRename(assetId: string) {
+    const trimmed = editingName.trim();
+    if (!trimmed || renamingId) return;
+    const current = assets.find((a) => a.id === assetId);
+    if (current && current.name === trimmed) {
+      cancelRename();
+      return;
+    }
+    setRenamingId(assetId);
+    try {
+      await onRenameAsset(assetId, trimmed);
+      cancelRename();
+    } finally {
+      setRenamingId(null);
+    }
+  }
 
   async function handleDeleteSingle(assetId: string) {
     if (deletingId || emptying) return;
@@ -86,10 +133,42 @@ export function MediaVaultView({
     }
   }
 
-  const visible = useMemo(
-    () => (filter === "all" ? assets : assets.filter((a) => a.type === filter)),
-    [assets, filter]
-  );
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = assets.filter((a) => {
+      if (filter !== "all" && a.type !== filter) return false;
+      if (q) {
+        const hay = `${a.name} ${a.tag} ${a.type}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const getBytes = (a: MediaAsset) =>
+      a.sizeBytes ?? parseSizeFallback(a.size);
+    const getTime = (a: MediaAsset) => {
+      const t = new Date(a.uploadedAt).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    };
+
+    return list.sort((a, b) => {
+      switch (sortBy) {
+        case "date_asc":
+          return getTime(a) - getTime(b);
+        case "size_desc":
+          return getBytes(b) - getBytes(a);
+        case "size_asc":
+          return getBytes(a) - getBytes(b);
+        case "name_asc":
+          return a.name.localeCompare(b.name, undefined, { numeric: true });
+        case "name_desc":
+          return b.name.localeCompare(a.name, undefined, { numeric: true });
+        case "date_desc":
+        default:
+          return getTime(b) - getTime(a);
+      }
+    });
+  }, [assets, filter, sortBy, search]);
 
   const storageStats = useMemo(() => {
     const usedBytes = assets.reduce(
@@ -359,9 +438,9 @@ export function MediaVaultView({
         </div>
       </div>
 
-      {/* Filter & Grid/List View Bar */}
+      {/* Filter, Search, Sort & Grid/List View Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               { id: "all", label: "All assets" },
@@ -385,31 +464,61 @@ export function MediaVaultView({
           ))}
         </div>
 
-        <div className="inline-flex rounded-lg border border-border bg-surface-elevated p-0.5">
-          <button
-            type="button"
-            onClick={() => setViewMode("grid")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-              viewMode === "grid"
-                ? "bg-accent text-white shadow-xs"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            Grid
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("list")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-              viewMode === "list"
-                ? "bg-accent text-white shadow-xs"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <List className="h-3.5 w-3.5" />
-            List
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name..."
+              className="w-40 rounded-lg border border-border bg-surface py-1.5 pr-2.5 pl-8 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none sm:w-48"
+            />
+          </div>
+
+          <label className="relative flex items-center">
+            <ArrowUpDown className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
+            <select
+              aria-label="Sort media assets"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as MediaSortOption)}
+              className="appearance-none rounded-lg border border-border bg-surface py-1.5 pr-3 pl-8 text-xs font-medium text-ink focus:border-accent focus:outline-none"
+            >
+              <option value="date_desc">Upload date: Newest</option>
+              <option value="date_asc">Upload date: Oldest</option>
+              <option value="size_desc">Size: Largest</option>
+              <option value="size_asc">Size: Smallest</option>
+              <option value="name_asc">Name: A–Z</option>
+              <option value="name_desc">Name: Z–A</option>
+            </select>
+          </label>
+
+          <div className="inline-flex rounded-lg border border-border bg-surface-elevated p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                viewMode === "grid"
+                  ? "bg-accent text-white shadow-xs"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                viewMode === "list"
+                  ? "bg-accent text-white shadow-xs"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              List
+            </button>
+          </div>
         </div>
       </div>
 
@@ -483,14 +592,59 @@ export function MediaVaultView({
 
               <div className="flex flex-1 flex-col justify-between p-3.5">
                 <div>
-                  <div
-                    className="truncate text-xs font-semibold text-ink"
-                    title={asset.name}
-                  >
-                    {asset.name}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                    {asset.tag}
+                  {editingId === asset.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        submitRename(asset.id);
+                      }}
+                      className="flex items-center gap-1"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") cancelRename();
+                        }}
+                        maxLength={160}
+                        className="min-w-0 flex-1 rounded-md border border-accent bg-canvas px-2 py-1 text-xs font-medium text-ink focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={renamingId === asset.id || !editingName.trim()}
+                        title="Save name"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50"
+                      >
+                        {renamingId === asset.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelRename}
+                        title="Cancel"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-canvas text-ink-muted hover:text-ink"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </form>
+                  ) : (
+                    <div
+                      className="truncate text-xs font-semibold text-ink"
+                      title={asset.name}
+                    >
+                      {asset.name}
+                    </div>
+                  )}
+                  <div className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-ink-muted">
+                    <span>{asset.tag}</span>
+                    <span>
+                      {formatShortDate(asset.uploadedAt) || asset.uploadedAt}
+                    </span>
                   </div>
                 </div>
 
@@ -498,7 +652,17 @@ export function MediaVaultView({
                   <span className="font-mono text-[11px] text-ink-muted">
                     {asset.size}
                   </span>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={renamingId === asset.id || emptying}
+                      onClick={() => startRename(asset)}
+                      title={`Rename ${asset.name}`}
+                      aria-label={`Rename ${asset.name}`}
+                      className="inline-flex items-center justify-center rounded-md p-1 text-ink-muted transition-colors hover:bg-surface-elevated hover:text-ink disabled:opacity-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       disabled={deletingId === asset.id || emptying}
@@ -530,7 +694,7 @@ export function MediaVaultView({
       ) : (
         /* List View */
         <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          <div className="hidden grid-cols-[minmax(0,1fr)_110px_90px_110px_132px] items-center gap-3 border-b border-border bg-surface-elevated/60 px-4 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted sm:grid">
+          <div className="hidden grid-cols-[minmax(0,1fr)_110px_90px_110px_164px] items-center gap-3 border-b border-border bg-surface-elevated/60 px-4 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted sm:grid">
             <span>File</span>
             <span>Type</span>
             <span>Size</span>
@@ -542,7 +706,7 @@ export function MediaVaultView({
             {visible.map((asset) => (
               <div
                 key={asset.id}
-                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-surface-elevated/45 sm:grid sm:grid-cols-[minmax(0,1fr)_110px_90px_110px_132px] sm:items-center"
+                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-surface-elevated/45 sm:grid sm:grid-cols-[minmax(0,1fr)_110px_90px_110px_164px] sm:items-center"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div
@@ -566,13 +730,57 @@ export function MediaVaultView({
                       <ImageIcon className="h-4 w-4 opacity-90" />
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <div
-                      className="truncate text-xs font-semibold text-ink"
-                      title={asset.name}
-                    >
-                      {asset.name}
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    {editingId === asset.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          submitRename(asset.id);
+                        }}
+                        className="flex items-center gap-1"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") cancelRename();
+                          }}
+                          maxLength={160}
+                          className="min-w-0 flex-1 rounded-md border border-accent bg-canvas px-2 py-1 text-xs font-medium text-ink focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            renamingId === asset.id || !editingName.trim()
+                          }
+                          title="Save name"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50"
+                        >
+                          {renamingId === asset.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Check className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelRename}
+                          title="Cancel"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-canvas text-ink-muted hover:text-ink"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </form>
+                    ) : (
+                      <div
+                        className="truncate text-xs font-semibold text-ink"
+                        title={asset.name}
+                      >
+                        {asset.name}
+                      </div>
+                    )}
                     <div className="font-mono text-[10px] text-ink-muted">
                       {asset.aspect}
                       {asset.duration ? ` · ${asset.duration}` : ""}
@@ -593,6 +801,16 @@ export function MediaVaultView({
                 </span>
 
                 <div className="flex items-center gap-1.5 sm:justify-end">
+                  <button
+                    type="button"
+                    disabled={renamingId === asset.id || emptying}
+                    onClick={() => startRename(asset)}
+                    title={`Rename ${asset.name}`}
+                    aria-label={`Rename ${asset.name}`}
+                    className="inline-flex items-center justify-center rounded-md border border-border bg-canvas p-1.5 text-ink-muted transition-colors hover:border-accent/40 hover:bg-surface-elevated hover:text-ink disabled:opacity-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     disabled={deletingId === asset.id || emptying}

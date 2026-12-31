@@ -72,6 +72,7 @@ export interface ScheduledPost {
   caption: string;
   status: PostStatus;
   mediaId?: string;
+  carouselMediaIds?: string[];
   workflowNote?: string;
   source?: "social_bird" | "external_sync";
   externalPostUrl?: string;

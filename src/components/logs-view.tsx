@@ -274,9 +274,9 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
   const cfMode = data?.sources.cloudflare.mode ?? "unconfigured";
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div className="studio-dot-grid flex h-full min-h-0 flex-col gap-3.5 overflow-hidden bg-canvas p-3.5 sm:p-4">
       {/* Top Dual-Source Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-5 py-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-strong/80 bg-surface px-4 py-3 shadow-[0_6px_22px_rgba(0,0,0,0.18)]">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-status-live/35 bg-status-live/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-status-live">
             <Database className="h-3.5 w-3.5" />
@@ -313,11 +313,22 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
         </button>
       </div>
 
-      {/* Main Split View */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        {/* Left List of Scheduled / Published / Failed Posts */}
-        <aside className="flex max-h-[42vh] w-full shrink-0 flex-col overflow-hidden border-b border-border bg-surface lg:h-full lg:max-h-none lg:w-[360px] lg:border-r lg:border-b-0">
-          <div className="space-y-2.5 border-b border-border p-3.5">
+      {/* Main Dual-Section Split View */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden lg:flex-row">
+        {/* Section 1: Posts & Runs Queue */}
+        <aside className="flex max-h-[40vh] w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-border-strong/80 bg-surface shadow-[0_10px_30px_rgba(0,0,0,0.22)] lg:h-full lg:max-h-none lg:w-[368px]">
+          <div className="space-y-2.5 border-b border-border bg-surface-elevated/60 p-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgba(124,58,237,0.75)]" />
+                <h2 className="font-display text-sm font-bold text-ink">
+                  Scheduled &amp; Run Logs
+                </h2>
+              </div>
+              <span className="rounded-full border border-border bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                {filteredItems.length}/{data?.items.length ?? 0}
+              </span>
+            </div>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
               <input
@@ -491,8 +502,24 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
           </div>
         </aside>
 
-        {/* Right Unified Execution Inspector */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
+        {/* Section 2: Unified Execution Inspector */}
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-strong/80 bg-surface/85 shadow-[0_10px_30px_rgba(0,0,0,0.22)]">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-elevated/60 px-5 py-3">
+            <div className="flex items-center gap-2">
+              <Terminal className="h-3.5 w-3.5 text-accent-hover" />
+              <span className="font-display text-xs font-bold tracking-wide text-ink uppercase">
+                Execution Inspector
+              </span>
+            </div>
+            {selected && (
+              <span className="truncate rounded-full border border-border bg-canvas px-2.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                {PLATFORM_META[selected.platform].label} · {selected.format} ·{" "}
+                {selected.status}
+              </span>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
           {!selected ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
               <ScrollText className="h-10 w-10 text-ink-muted/50" />
@@ -819,7 +846,8 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </section>
       </div>
     </div>
   );

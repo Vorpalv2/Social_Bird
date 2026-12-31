@@ -1,5 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, mediaAssets, posts, postTargets, socialAccounts } from "@/db";
+import type { CarouselMediaItem } from "@/lib/publishers/types";
 import { mediaBucket } from "@/lib/storage";
 import { decryptToken } from "@/lib/crypto";
 import { refreshSocialAccountToken } from "@/app/api/accounts/[id]/refresh/route";
@@ -30,6 +31,7 @@ export interface PreparedTarget {
   mediaUrl: string | null;
   mediaMimeType: string | null;
   mediaName: string | null;
+  carouselItems: CarouselMediaItem[];
   scheduledAt: Date | null;
   articleUrl: string | null;
   articleDescription: string | null;
@@ -149,6 +151,36 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
   }
 
   const payload = (row.payloadJson ?? {}) as Record<string, unknown>;
+  const rawCarouselIds = Array.isArray(payload.carouselMediaIds)
+    ? payload.carouselMediaIds.filter(
+        (id): id is string => typeof id === "string"
+      )
+    : [];
+
+  const carouselItems: CarouselMediaItem[] = [];
+  if (rawCarouselIds.length > 0) {
+    const assets = await db
+      .select()
+      .from(mediaAssets)
+      .where(inArray(mediaAssets.id, rawCarouselIds));
+    const assetById = new Map(assets.map((a) => [a.id, a]));
+    for (const id of rawCarouselIds) {
+      const a = assetById.get(id);
+      if (!a) continue;
+      const url = await mediaBucket.url(a.storageKey, { expiresIn: 3600 });
+      carouselItems.push({
+        url,
+        mimeType: a.mimeType,
+        name: a.name,
+      });
+    }
+    if (!mediaUrl && carouselItems[0]) {
+      mediaUrl = carouselItems[0].url;
+      mediaMimeType = carouselItems[0].mimeType;
+      mediaName = carouselItems[0].name;
+    }
+  }
+
   return {
     targetId: row.targetId,
     postId: row.postId,
@@ -161,6 +193,7 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
     mediaUrl,
     mediaMimeType,
     mediaName,
+    carouselItems,
     scheduledAt: row.scheduledAt ?? null,
     articleUrl:
       typeof payload.articleUrl === "string" ? payload.articleUrl : null,
@@ -202,6 +235,7 @@ export async function executePlatformUpload(prepared: PreparedTarget): Promise<{
     mediaUrl: prepared.mediaUrl,
     mediaMimeType: prepared.mediaMimeType,
     mediaName: prepared.mediaName,
+    carouselItems: prepared.carouselItems,
     scheduledAt: prepared.scheduledAt,
     articleUrl: prepared.articleUrl,
     articleDescription: prepared.articleDescription,

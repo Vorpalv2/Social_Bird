@@ -61,6 +61,7 @@ interface ComposerModalProps {
     title: string;
     captionByPlatform: Record<Platform, string>;
     mediaByPlatform: Record<Platform, string>;
+    carouselMediaIds?: string[];
     firstCommentByPlatform: Record<Platform, string>;
     articleUrl?: string;
     articleDescription?: string;
@@ -184,13 +185,31 @@ export function ComposerModal({
         : (initialMediaId ?? ""),
     instagram:
       editingPost?.platform === "instagram"
-        ? (editingPost.mediaId ?? "")
+        ? (editingPost.carouselMediaIds?.[0] ?? editingPost.mediaId ?? "")
         : (initialMediaId ?? ""),
     linkedin:
       editingPost?.platform === "linkedin"
         ? (editingPost.mediaId ?? "")
         : (initialMediaId ?? ""),
   });
+  const [carouselMediaIds, setCarouselMediaIds] = useState<string[]>(() => {
+    if (editingPost?.platform === "instagram") {
+      if (editingPost.carouselMediaIds && editingPost.carouselMediaIds.length > 0) {
+        return editingPost.carouselMediaIds.slice(0, 10);
+      }
+      if (editingPost.mediaId) return [editingPost.mediaId];
+    }
+    return initialMediaId ? [initialMediaId] : [];
+  });
+  const [uploadingCarousel, setUploadingCarousel] = useState(false);
+  const [carouselDragging, setCarouselDragging] = useState(false);
+  const carouselInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingStrip, setUploadingStrip] = useState(false);
+  const [stripUploadProgress, setStripUploadProgress] = useState<string | null>(
+    null
+  );
+  const [stripDragging, setStripDragging] = useState(false);
+  const stripFileInputRef = useRef<HTMLInputElement | null>(null);
   const [aiWorking, setAiWorking] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [slideIndex, setSlideIndex] = useState(0);
@@ -237,10 +256,150 @@ export function ComposerModal({
     }
   }
 
+  function updateCarouselSlides(nextIds: string[]) {
+    const trimmed = nextIds.slice(0, 10);
+    setCarouselMediaIds(trimmed);
+    setMediaByPlatform((prev) => ({
+      ...prev,
+      instagram: trimmed[0] ?? "",
+    }));
+    setSlideIndex((idx) =>
+      trimmed.length === 0 ? 0 : Math.min(idx, trimmed.length - 1)
+    );
+  }
+
+  function toggleCarouselAsset(assetId: string) {
+    if (carouselMediaIds.includes(assetId)) {
+      updateCarouselSlides(carouselMediaIds.filter((id) => id !== assetId));
+      return;
+    }
+    if (carouselMediaIds.length >= 10) {
+      onNotify?.("Instagram Carousels support up to 10 slides.");
+      return;
+    }
+    updateCarouselSlides([...carouselMediaIds, assetId]);
+  }
+
+  function moveCarouselSlide(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    if (target < 0 || target >= carouselMediaIds.length) return;
+    const next = [...carouselMediaIds];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    updateCarouselSlides(next);
+    setSlideIndex(target);
+  }
+
+  async function handleCarouselUpload(files: FileList | File[]) {
+    const list = Array.from(files).filter(
+      (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
+    );
+    if (list.length === 0) {
+      onNotify?.("Please select image or video files for Instagram Carousel slides.");
+      return;
+    }
+    const remaining = 10 - carouselMediaIds.length;
+    if (remaining <= 0) {
+      onNotify?.("Carousel already has the maximum 10 slides.");
+      return;
+    }
+    const toUpload = list.slice(0, remaining);
+    setUploadingCarousel(true);
+    const addedIds: string[] = [];
+    try {
+      for (const file of toUpload) {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch("/api/media/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.asset) {
+          onMediaUploaded?.(json.asset);
+          addedIds.push(json.asset.id);
+        }
+      }
+      if (addedIds.length > 0) {
+        updateCarouselSlides([...carouselMediaIds, ...addedIds]);
+      }
+    } finally {
+      setUploadingCarousel(false);
+      if (carouselInputRef.current) carouselInputRef.current.value = "";
+    }
+  }
+
+  async function handleStripUpload(files: FileList | File[]) {
+    const list = Array.from(files).filter(
+      (f) =>
+        f.type.startsWith("image/") ||
+        f.type.startsWith("video/") ||
+        f.type === "application/pdf" ||
+        /\.(mp4|mov|webm|png|jpe?g|webp|gif|pdf)$/i.test(f.name)
+    );
+    if (list.length === 0) {
+      onNotify?.("Choose images, videos (MP4/MOV/WebM), or PDF files.");
+      return;
+    }
+
+    setUploadingStrip(true);
+    const uploadedAssets: MediaAsset[] = [];
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const file = list[i];
+        setStripUploadProgress(
+          list.length > 1 ? `Uploading ${i + 1}/${list.length}...` : "Uploading..."
+        );
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch("/api/media/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.asset) {
+          onNotify?.(json.error || `Upload failed for ${file.name}`);
+          continue;
+        }
+        onMediaUploaded?.(json.asset);
+        uploadedAssets.push(json.asset as MediaAsset);
+      }
+
+      if (uploadedAssets.length > 0) {
+        if (
+          activeTab === "instagram" &&
+          formatByPlatform.instagram === "IG Carousel"
+        ) {
+          const validSlideIds = uploadedAssets
+            .filter((a) => a.type !== "pdf")
+            .map((a) => a.id);
+          if (validSlideIds.length > 0) {
+            updateCarouselSlides([...carouselMediaIds, ...validSlideIds]);
+          }
+        } else {
+          setMediaByPlatform((prev) => ({
+            ...prev,
+            [activeTab]: uploadedAssets[0].id,
+          }));
+          setSlideIndex(0);
+        }
+      }
+    } finally {
+      setUploadingStrip(false);
+      setStripUploadProgress(null);
+      if (stripFileInputRef.current) stripFileInputRef.current.value = "";
+    }
+  }
+
   async function handleAction(mode: "schedule" | "now" | "draft") {
     if (submittingMode) return;
     setSubmittingMode(mode);
     try {
+      const effectiveMediaByPlatform =
+        formatByPlatform.instagram === "IG Carousel" &&
+        carouselMediaIds.length > 0
+          ? { ...mediaByPlatform, instagram: carouselMediaIds[0] }
+          : mediaByPlatform;
       await onSavePost({
         editingPostId: editingPost?.id,
         dateKey,
@@ -250,7 +409,11 @@ export function ComposerModal({
         formatByPlatform,
         title,
         captionByPlatform: captions,
-        mediaByPlatform,
+        mediaByPlatform: effectiveMediaByPlatform,
+        carouselMediaIds:
+          formatByPlatform.instagram === "IG Carousel"
+            ? carouselMediaIds
+            : undefined,
         firstCommentByPlatform: firstComments,
         articleUrl:
           formatByPlatform.linkedin === "LI Article"
@@ -391,6 +554,19 @@ export function ComposerModal({
   const activeFormat = formatByPlatform[activeTab];
   const isLinkedInArticle =
     activeTab === "linkedin" && activeFormat === "LI Article";
+  const isInstagramCarousel =
+    activeTab === "instagram" && activeFormat === "IG Carousel";
+  const carouselAssets = carouselMediaIds
+    .map((id) => mediaAssets.find((m) => m.id === id))
+    .filter((m): m is MediaAsset => Boolean(m));
+  const safeSlideIndex =
+    carouselAssets.length > 0
+      ? Math.min(slideIndex, carouselAssets.length - 1)
+      : 0;
+  const activeInstagramMedia =
+    isInstagramCarousel && carouselAssets.length > 0
+      ? carouselAssets[safeSlideIndex]
+      : selectedMedia;
   const charLimit = isLinkedInArticle ? 9000 : CHAR_LIMITS[activeTab];
   const currentCharCount = isLinkedInArticle
     ? htmlToPlainText(currentCaption).length
@@ -988,9 +1164,49 @@ export function ComposerModal({
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
                     <Paperclip className="h-3.5 w-3.5 text-ink-muted" />
-                    Media from Neon Object Storage
+                    {isInstagramCarousel
+                      ? `Instagram Carousel slides (${carouselAssets.length}/10)`
+                      : "Media from Neon Object Storage"}
                   </span>
-                  {selectedMediaId && selectedMedia.id !== "placeholder" ? (
+
+                  {isInstagramCarousel ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={carouselInputRef}
+                        type="file"
+                        accept="image/*,video/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            handleCarouselUpload(e.target.files);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingCarousel || carouselAssets.length >= 10}
+                        onClick={() => carouselInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-hover hover:bg-accent hover:text-white disabled:opacity-50"
+                      >
+                        {uploadingCarousel ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <UploadCloud className="h-3 w-3" />
+                        )}
+                        {uploadingCarousel ? "Uploading..." : "Upload slides"}
+                      </button>
+                      {carouselAssets.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => updateCarouselSlides([])}
+                          className="font-mono text-[10px] font-medium text-ink-muted hover:text-yt"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                  ) : selectedMediaId && selectedMedia.id !== "placeholder" ? (
                     <span className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-2 py-0.5 font-mono text-[10px] font-medium text-accent-hover">
                       <span className="max-w-[160px] truncate">
                         {selectedMedia.name}
@@ -1017,41 +1233,247 @@ export function ComposerModal({
                     </span>
                   )}
                 </div>
+
+                {/* Ordered Slide Tray for Instagram Carousel (2–10 slides) */}
+                {isInstagramCarousel && (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                      setCarouselDragging(true);
+                    }}
+                    onDragLeave={() => setCarouselDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setCarouselDragging(false);
+                      if (e.dataTransfer.files?.length) {
+                        handleCarouselUpload(e.dataTransfer.files);
+                      }
+                    }}
+                    className={`mb-2.5 rounded-lg border border-dashed p-2.5 transition-colors ${
+                      carouselDragging
+                        ? "border-accent bg-accent-soft/20"
+                        : "border-border-strong/70 bg-surface/60"
+                    }`}
+                  >
+                    {carouselAssets.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center gap-1 py-3 text-center">
+                        <p className="text-xs font-medium text-ink">
+                          Pick 2–10 images or videos for your carousel
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          Drag &amp; drop multiple files here, click Upload
+                          slides, or click assets in your Media Vault below in
+                          order.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                          {carouselAssets.map((slide, idx) => (
+                            <div
+                              key={`${slide.id}-${idx}`}
+                              onClick={() => setSlideIndex(idx)}
+                              className={`group relative flex w-24 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-canvas transition-all ${
+                                safeSlideIndex === idx
+                                  ? "border-accent ring-1 ring-accent/50"
+                                  : "border-border hover:border-border-strong"
+                              }`}
+                            >
+                              <div className="relative aspect-square w-full overflow-hidden bg-surface-elevated">
+                                {slide.type === "image" && slide.previewUrl ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={slide.previewUrl}
+                                    alt={slide.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div
+                                    className="flex h-full w-full items-center justify-center text-white"
+                                    style={{
+                                      background: `linear-gradient(135deg, ${slide.accentFrom}, ${slide.accentTo})`,
+                                    }}
+                                  >
+                                    <Film className="h-5 w-5" />
+                                  </div>
+                                )}
+                                <span className="absolute top-1 left-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                  #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    updateCarouselSlides(
+                                      carouselMediaIds.filter(
+                                        (_, i) => i !== idx
+                                      )
+                                    );
+                                  }}
+                                  title="Remove slide"
+                                  className="absolute top-1 right-1 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-black/75 text-white hover:bg-yt"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              </div>
+                              <div className="flex items-center justify-between border-t border-border px-1 py-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveCarouselSlide(idx, -1);
+                                  }}
+                                  title="Move slide left"
+                                  className="rounded p-0.5 text-ink-muted hover:bg-surface-elevated hover:text-ink disabled:opacity-30"
+                                >
+                                  <ChevronLeft className="h-3 w-3" />
+                                </button>
+                                <span className="max-w-[44px] truncate font-mono text-[9px] text-ink-muted">
+                                  {slide.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={idx === carouselAssets.length - 1}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveCarouselSlide(idx, 1);
+                                  }}
+                                  title="Move slide right"
+                                  className="rounded p-0.5 text-ink-muted hover:bg-surface-elevated hover:text-ink disabled:opacity-30"
+                                >
+                                  <ChevronRight className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        {carouselAssets.length === 1 && (
+                          <p className="text-[10px] text-ink-muted">
+                            Add at least 1 more slide (2–10 total) to publish as
+                            a multi-slide Instagram Carousel; 1 item publishes
+                            as a single post.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex gap-2 overflow-x-auto pb-1">
+                  {/* Far-Left Multiple-File Upload Skeleton Tile */}
+                  <input
+                    ref={stripFileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,video/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files?.length) {
+                        handleStripUpload(e.target.files);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingStrip}
+                    onClick={() => stripFileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                      setStripDragging(true);
+                    }}
+                    onDragLeave={() => setStripDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setStripDragging(false);
+                      if (e.dataTransfer.files?.length) {
+                        handleStripUpload(e.dataTransfer.files);
+                      }
+                    }}
+                    title="Upload one or multiple images, videos, or PDFs directly to Neon Object Storage"
+                    className={`flex shrink-0 items-center gap-2.5 rounded-lg border border-dashed px-3 py-2 text-left transition-all disabled:opacity-60 ${
+                      stripDragging
+                        ? "border-accent bg-accent-soft/25 ring-1 ring-accent/40"
+                        : "border-accent/45 bg-surface/65 hover:border-accent hover:bg-accent-soft/15"
+                    }`}
+                  >
+                    <div className="flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-dashed border-accent/45 bg-accent-soft/30 text-accent-hover">
+                      {uploadingStrip ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <UploadCloud className="h-4 w-4" />
+                      )}
+                    </div>
+                    <div className="pr-1">
+                      <div className="text-xs font-semibold text-ink">
+                        {stripUploadProgress ?? "Upload files"}
+                      </div>
+                      <div className="font-mono text-[10px] text-ink-muted">
+                        Click or drop · Multi-file
+                      </div>
+                    </div>
+                  </button>
+
                   {mediaAssets.map((asset) => {
-                    const isSelected = asset.id === selectedMediaId;
+                    const carouselIdx = carouselMediaIds.indexOf(asset.id);
+                    const isSelected = isInstagramCarousel
+                      ? carouselIdx !== -1
+                      : asset.id === selectedMediaId;
+                    const disabledForCarousel =
+                      isInstagramCarousel && asset.type === "pdf";
                     return (
                       <div
                         key={asset.id}
                         className={`relative flex shrink-0 items-center gap-1.5 rounded-lg border pr-1.5 transition-all ${
-                          isSelected
-                            ? "border-accent bg-surface-elevated ring-1 ring-accent/40"
-                            : "border-border bg-surface hover:border-border-strong"
+                          disabledForCarousel
+                            ? "border-border/50 bg-surface/40 opacity-45"
+                            : isSelected
+                              ? "border-accent bg-surface-elevated ring-1 ring-accent/40"
+                              : "border-border bg-surface hover:border-border-strong"
                         }`}
                       >
                         <button
                           type="button"
+                          disabled={disabledForCarousel}
                           onClick={() => {
-                            setMediaByPlatform((prev) => ({
-                              ...prev,
-                              [activeTab]: isSelected ? "" : asset.id,
-                            }));
-                            setSlideIndex(0);
+                            if (isInstagramCarousel) {
+                              toggleCarouselAsset(asset.id);
+                            } else {
+                              setMediaByPlatform((prev) => ({
+                                ...prev,
+                                [activeTab]: isSelected ? "" : asset.id,
+                              }));
+                              setSlideIndex(0);
+                            }
                           }}
-                          className="flex items-center gap-2.5 px-2.5 py-2 text-left"
+                          className="flex items-center gap-2.5 px-2.5 py-2 text-left disabled:cursor-not-allowed"
                         >
                           <div
-                            className="flex h-8 w-11 items-center justify-center rounded-md text-white"
+                            className="relative flex h-8 w-11 items-center justify-center overflow-hidden rounded-md text-white"
                             style={{
                               background: `linear-gradient(135deg, ${asset.accentFrom}, ${asset.accentTo})`,
                             }}
                           >
-                            {asset.type === "video" ? (
+                            {asset.type === "image" && asset.previewUrl ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={asset.previewUrl}
+                                alt={asset.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : asset.type === "video" ? (
                               <Film className="h-3.5 w-3.5" />
                             ) : asset.type === "pdf" ? (
                               <FileText className="h-3.5 w-3.5" />
                             ) : (
                               <ImageIcon className="h-3.5 w-3.5" />
+                            )}
+                            {isInstagramCarousel && carouselIdx !== -1 && (
+                              <span className="absolute inset-0 flex items-center justify-center bg-accent/80 font-mono text-[11px] font-bold text-white">
+                                #{carouselIdx + 1}
+                              </span>
                             )}
                           </div>
                           <div className="max-w-[150px]">
@@ -1070,12 +1492,16 @@ export function ComposerModal({
                         {isSelected && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setMediaByPlatform((prev) => ({
-                                ...prev,
-                                [activeTab]: "",
-                              }))
-                            }
+                            onClick={() => {
+                              if (isInstagramCarousel) {
+                                toggleCarouselAsset(asset.id);
+                              } else {
+                                setMediaByPlatform((prev) => ({
+                                  ...prev,
+                                  [activeTab]: "",
+                                }));
+                              }
+                            }}
                             title={`Remove ${asset.name}`}
                             aria-label={`Remove ${asset.name}`}
                             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-yt/20 hover:text-yt"
@@ -1226,62 +1652,97 @@ export function ComposerModal({
                         : "aspect-[4/4.2]"
                     }`}
                     style={
-                      !selectedMedia.previewUrl
+                      !activeInstagramMedia.previewUrl
                         ? {
-                            background: `linear-gradient(145deg, ${selectedMedia.accentFrom}, ${selectedMedia.accentTo})`,
+                            background: `linear-gradient(145deg, ${activeInstagramMedia.accentFrom}, ${activeInstagramMedia.accentTo})`,
                           }
                         : undefined
                     }
                   >
-                    {selectedMedia.type === "video" && selectedMedia.previewUrl ? (
+                    {activeInstagramMedia.type === "video" &&
+                    activeInstagramMedia.previewUrl ? (
                       <video
-                        key={selectedMedia.id}
-                        src={selectedMedia.previewUrl}
+                        key={activeInstagramMedia.id}
+                        src={activeInstagramMedia.previewUrl}
                         controls
                         playsInline
                         preload="metadata"
-                        className="h-full w-full object-contain bg-black"
+                        className="h-full w-full bg-black object-contain"
                       />
-                    ) : selectedMedia.type === "image" && selectedMedia.previewUrl ? (
+                    ) : activeInstagramMedia.type === "image" &&
+                      activeInstagramMedia.previewUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={selectedMedia.previewUrl}
-                        alt={selectedMedia.name}
+                        src={activeInstagramMedia.previewUrl}
+                        alt={activeInstagramMedia.name}
                         className="h-full w-full object-cover"
                       />
                     ) : (
                       <div className="px-6">
                         <span className="rounded-full bg-black/45 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider">
-                          {activeFormat} · {slideIndex + 1}/5
+                          {activeFormat}
+                          {isInstagramCarousel
+                            ? ` · ${carouselAssets.length > 0 ? `${safeSlideIndex + 1}/${carouselAssets.length}` : "2–10 slides"}`
+                            : ""}
                         </span>
                         <p className="mt-3 font-display text-base font-semibold leading-snug">
-                          {selectedMedia.name}
+                          {activeInstagramMedia.name}
                         </p>
                       </div>
                     )}
-                    {activeFormat === "IG Carousel" && !selectedMedia.previewUrl && (
+
+                    {/* Live Carousel Slide Counter & Arrows */}
+                    {isInstagramCarousel && carouselAssets.length > 1 && (
                       <>
+                        <span className="absolute top-2.5 right-2.5 rounded-full bg-black/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white backdrop-blur-sm">
+                          {safeSlideIndex + 1}/{carouselAssets.length}
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
-                            setSlideIndex((i) => (i > 0 ? i - 1 : 4))
+                            setSlideIndex((i) =>
+                              i > 0 ? i - 1 : carouselAssets.length - 1
+                            )
                           }
-                          className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1 text-white hover:bg-black/75"
+                          aria-label="Previous slide"
+                          className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white backdrop-blur-sm transition-colors hover:bg-black/80"
                         >
                           <ChevronLeft className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            setSlideIndex((i) => (i < 4 ? i + 1 : 0))
+                            setSlideIndex((i) =>
+                              i < carouselAssets.length - 1 ? i + 1 : 0
+                            )
                           }
-                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/55 p-1 text-white hover:bg-black/75"
+                          aria-label="Next slide"
+                          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-black/60 p-1.5 text-white backdrop-blur-sm transition-colors hover:bg-black/80"
                         >
                           <ChevronRight className="h-4 w-4" />
                         </button>
                       </>
                     )}
                   </div>
+
+                  {/* Instagram Carousel Pagination Dots */}
+                  {isInstagramCarousel && carouselAssets.length > 1 && (
+                    <div className="flex items-center justify-center gap-1.5 pt-2.5">
+                      {carouselAssets.map((s, idx) => (
+                        <button
+                          key={`${s.id}-${idx}`}
+                          type="button"
+                          onClick={() => setSlideIndex(idx)}
+                          aria-label={`Slide ${idx + 1}`}
+                          className={`h-1.5 rounded-full transition-all ${
+                            idx === safeSlideIndex
+                              ? "w-4 bg-accent"
+                              : "w-1.5 bg-ink-muted/40 hover:bg-ink-muted"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
 
                   <div className="p-3">
                     <div className="mb-2 flex items-center justify-between text-ink-secondary">

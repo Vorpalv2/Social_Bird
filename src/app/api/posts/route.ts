@@ -33,6 +33,7 @@ interface CreatePostBody {
   title: string;
   captionByPlatform: Record<string, string>;
   mediaByPlatform?: Record<string, string>;
+  carouselMediaIds?: string[];
   firstCommentByPlatform?: Record<string, string>;
   articleUrl?: string;
   articleDescription?: string;
@@ -122,12 +123,22 @@ export async function POST(request: Request) {
   for (const account of targetAccounts) {
     const platform = account.platform as "youtube" | "instagram" | "linkedin";
 
-    const rawMediaId = body.mediaByPlatform?.[platform];
-    const isUuid =
-      typeof rawMediaId === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        rawMediaId
-      );
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validCarouselIds =
+      platform === "instagram" &&
+      (body.formatByPlatform[platform] === "IG Carousel") &&
+      Array.isArray(body.carouselMediaIds)
+        ? body.carouselMediaIds
+            .filter((id): id is string => typeof id === "string" && uuidRegex.test(id))
+            .slice(0, 10)
+        : [];
+
+    const rawMediaId =
+      validCarouselIds.length > 0
+        ? validCarouselIds[0]
+        : body.mediaByPlatform?.[platform];
+    const isUuid = typeof rawMediaId === "string" && uuidRegex.test(rawMediaId);
 
     const firstCommentText = body.firstCommentByPlatform?.[platform]?.trim();
     const articleUrl =
@@ -138,6 +149,9 @@ export async function POST(request: Request) {
     if (firstCommentText) payloadObj.firstComment = firstCommentText;
     if (articleUrl) payloadObj.articleUrl = articleUrl;
     if (articleDescription) payloadObj.articleDescription = articleDescription;
+    if (validCarouselIds.length > 0) {
+      payloadObj.carouselMediaIds = validCarouselIds;
+    }
     const payloadJson =
       Object.keys(payloadObj).length > 0 ? payloadObj : null;
 
@@ -220,6 +234,8 @@ export async function POST(request: Request) {
       caption: target.caption,
       status: target.status,
       mediaId: target.mediaAssetId ?? undefined,
+      carouselMediaIds:
+        validCarouselIds.length > 0 ? validCarouselIds : undefined,
       firstComment: firstCommentText || undefined,
       firstCommentPosted: false,
       articleUrl: articleUrl || undefined,

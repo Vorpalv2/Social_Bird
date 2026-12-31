@@ -268,6 +268,7 @@ export function StudioShell() {
     title: string;
     captionByPlatform: Record<Platform, string>;
     mediaByPlatform: Record<Platform, string>;
+    carouselMediaIds?: string[];
     firstCommentByPlatform: Record<Platform, string>;
     articleUrl?: string;
     articleDescription?: string;
@@ -289,6 +290,8 @@ export function StudioShell() {
             caption: data.captionByPlatform[p],
             format: data.formatByPlatform[p],
             mediaId: data.mediaByPlatform[p],
+            carouselMediaIds:
+              p === "instagram" ? data.carouselMediaIds : undefined,
             firstComment: data.firstCommentByPlatform[p],
             articleUrl: data.articleUrl,
             articleDescription: data.articleDescription,
@@ -489,6 +492,24 @@ export function StudioShell() {
       showToast("Deleted file from Neon Object Storage");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not delete file");
+    }
+  }
+
+  async function handleRenameMediaAsset(assetId: string, newName: string) {
+    try {
+      const res = await fetch(`/api/media/${assetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newName }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not rename file");
+      setMediaAssets((prev) =>
+        prev.map((a) => (a.id === assetId ? { ...a, name: data.name } : a))
+      );
+      showToast(`Renamed file to "${data.name}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not rename file");
     }
   }
 
@@ -936,6 +957,7 @@ export function StudioShell() {
                 onUseInComposer={(assetId) =>
                   openNewComposer({ mediaId: assetId })
                 }
+                onRenameAsset={handleRenameMediaAsset}
                 onDeleteAsset={handleDeleteMediaAsset}
                 onEmptyStorage={handleEmptyMediaStorage}
               />

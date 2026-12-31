@@ -214,6 +214,11 @@ export async function GET() {
         | "draft"
         | "failed",
       mediaId: row.mediaId ?? undefined,
+      carouselMediaIds: Array.isArray(payload.carouselMediaIds)
+        ? (payload.carouselMediaIds.filter(
+            (x): x is string => typeof x === "string"
+          ))
+        : undefined,
       workflowNote: row.workflowNote ?? undefined,
       source: (row.source as "social_bird" | "external_sync") ?? "social_bird",
       externalPostUrl: row.externalPostUrl ?? undefined,

@@ -250,15 +250,18 @@ export function AnalyticsView({
     hoverIdx != null ? retentionPoints[hoverIdx] ?? null : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden lg:flex-row">
-      {/* Left Column: Post Selector */}
-      <aside className="flex max-h-[42vh] w-full shrink-0 flex-col overflow-hidden border-b border-border bg-surface lg:h-full lg:max-h-none lg:w-[340px] lg:border-r lg:border-b-0">
-        <div className="border-b border-border p-4">
+    <div className="studio-dot-grid flex h-full min-h-0 flex-col gap-4 overflow-hidden bg-canvas p-3.5 sm:p-4 lg:flex-row">
+      {/* Section 1: Post Selector Card */}
+      <aside className="flex max-h-[40vh] w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-border-strong/80 bg-surface shadow-[0_10px_30px_rgba(0,0,0,0.22)] lg:h-full lg:max-h-none lg:w-[348px]">
+        <div className="border-b border-border bg-surface-elevated/60 p-4">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-ink">
-              Content Analytics
-            </h2>
-            <span className="rounded-full bg-surface-elevated px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgba(124,58,237,0.75)]" />
+              <h2 className="font-display text-sm font-bold text-ink">
+                Content Library
+              </h2>
+            </div>
+            <span className="rounded-full border border-border bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
               {filteredPosts.length} posts
             </span>
           </div>
@@ -367,8 +370,24 @@ export function AnalyticsView({
         </div>
       </aside>
 
-      {/* Right Column: Analytics Dashboard */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
+      {/* Section 2: Analytics Inspector Card */}
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-strong/80 bg-surface/85 shadow-[0_10px_30px_rgba(0,0,0,0.22)]">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface-elevated/60 px-5 py-3">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="h-3.5 w-3.5 text-accent-hover" />
+            <span className="font-display text-xs font-bold tracking-wide text-ink uppercase">
+              Performance Inspector
+            </span>
+          </div>
+          {selectedPost && (
+            <span className="truncate rounded-full border border-border bg-canvas px-2.5 py-0.5 font-mono text-[10px] text-ink-muted">
+              {PLATFORM_META[selectedPost.platform].label} ·{" "}
+              {selectedPost.format} · {selectedPost.dateKey}
+            </span>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
         {!selectedPost ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <BarChart3 className="h-10 w-10 text-ink-muted/50" />
@@ -1194,7 +1213,8 @@ export function AnalyticsView({
             ) : null}
           </div>
         )}
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

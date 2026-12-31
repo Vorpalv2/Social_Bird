@@ -49,6 +49,7 @@ export async function PATCH(
       caption?: string;
       format?: string;
       mediaId?: string;
+      carouselMediaIds?: string[];
       firstComment?: string;
       articleUrl?: string;
       articleDescription?: string;
@@ -154,16 +155,28 @@ export async function PATCH(
       })
       .where(eq(posts.id, row.postId));
 
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validCarouselIds =
+      Array.isArray(body.carouselMediaIds)
+        ? body.carouselMediaIds
+            .filter((mid): mid is string => typeof mid === "string" && uuidRegex.test(mid))
+            .slice(0, 10)
+        : undefined;
+
+    const effectiveMediaId =
+      validCarouselIds && validCarouselIds.length > 0
+        ? validCarouselIds[0]
+        : body.mediaId;
+
     const isUuid =
-      typeof body.mediaId === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        body.mediaId
-      );
+      typeof effectiveMediaId === "string" && uuidRegex.test(effectiveMediaId);
 
     const hasPayloadPatch =
       body.firstComment !== undefined ||
       body.articleUrl !== undefined ||
-      body.articleDescription !== undefined;
+      body.articleDescription !== undefined ||
+      validCarouselIds !== undefined;
 
     const nextPayloadJson = hasPayloadPatch
       ? {
@@ -177,6 +190,12 @@ export async function PATCH(
           ...(body.articleDescription !== undefined
             ? { articleDescription: body.articleDescription.trim() || null }
             : {}),
+          ...(validCarouselIds !== undefined
+            ? {
+                carouselMediaIds:
+                  validCarouselIds.length > 0 ? validCarouselIds : null,
+              }
+            : {}),
         }
       : undefined;
 
@@ -185,10 +204,10 @@ export async function PATCH(
       .set({
         ...(body.caption !== undefined ? { caption: body.caption } : {}),
         ...(body.format ? { format: body.format } : {}),
-        ...(body.mediaId === "" || body.mediaId === null
+        ...(effectiveMediaId === "" || effectiveMediaId === null
           ? { mediaAssetId: null }
           : isUuid
-            ? { mediaAssetId: body.mediaId }
+            ? { mediaAssetId: effectiveMediaId }
             : {}),
         ...(nextPayloadJson !== undefined
           ? { payloadJson: nextPayloadJson }
