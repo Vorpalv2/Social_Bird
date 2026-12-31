@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarDays,
+  BarChart3,
+  ScrollText,
   FolderKanban,
   Radio,
   Plus,
@@ -32,11 +34,15 @@ import { CalendarWorkspace } from "./calendar-workspace";
 import { ComposerModal } from "./composer-modal";
 import { MediaVaultView } from "./media-vault-view";
 import { AccountsView } from "./accounts-view";
+import { AnalyticsView } from "./analytics-view";
+import { LogsView } from "./logs-view";
 
-type NavSection = "calendar" | "media" | "channels";
+type NavSection = "calendar" | "analytics" | "logs" | "media" | "channels";
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof CalendarDays }[] = [
   { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "logs", label: "Logs", icon: ScrollText },
   { id: "media", label: "Media Vault", icon: FolderKanban },
   { id: "channels", label: "Channels", icon: Radio },
 ];
@@ -544,15 +550,22 @@ export function StudioShell() {
               />
             </div>
             <div className="flex flex-col items-center gap-1.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent-hover ring-1 ring-accent/40">
-                <CalendarDays className="h-4.5 w-4.5" />
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-muted/45">
-                <FolderKanban className="h-4.5 w-4.5" />
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl text-ink-muted/45">
-                <Radio className="h-4.5 w-4.5" />
-              </div>
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = item.id === "calendar";
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                      active
+                        ? "bg-accent-soft text-accent-hover ring-1 ring-accent/40"
+                        : "text-ink-muted/45"
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div className="pb-12">
@@ -806,9 +819,13 @@ export function StudioShell() {
             <h1 className="font-display text-base font-bold tracking-tight text-ink">
               {section === "calendar"
                 ? "Social Bird"
-                : section === "media"
-                  ? "Media Vault"
-                  : "Connected Channels"}
+                : section === "analytics"
+                  ? "Analytics"
+                  : section === "logs"
+                    ? "Execution Logs"
+                    : section === "media"
+                      ? "Media Vault"
+                      : "Connected Channels"}
             </h1>
             <span className="hidden rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-block">
               YouTube · Instagram · LinkedIn
@@ -869,7 +886,13 @@ export function StudioShell() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-auto">
+        <main
+          className={`min-h-0 flex-1 ${
+            section === "analytics" || section === "logs"
+              ? "overflow-hidden"
+              : "overflow-auto"
+          }`}
+        >
           {section === "calendar" && (
             <CalendarWorkspace
               posts={posts}
@@ -881,6 +904,23 @@ export function StudioShell() {
               }
               onSelectPost={(post) => openNewComposer({ editingPost: post })}
               onMovePost={handleMovePost}
+            />
+          )}
+
+          {section === "analytics" && (
+            <AnalyticsView
+              posts={posts}
+              accounts={accounts}
+              onNotify={showToast}
+            />
+          )}
+
+          {section === "logs" && (
+            <LogsView
+              onNotify={showToast}
+              onPostRetried={() => {
+                loadStudio();
+              }}
             />
           )}
 

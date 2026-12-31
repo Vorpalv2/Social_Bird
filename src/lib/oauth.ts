@@ -129,6 +129,7 @@ export function buildAuthorizeUrl(
         "https://www.googleapis.com/auth/youtube.force-ssl",
         "https://www.googleapis.com/auth/youtube.upload",
         "https://www.googleapis.com/auth/youtube.readonly",
+        "https://www.googleapis.com/auth/yt-analytics.readonly",
       ].join(" "),
       state,
     });
@@ -156,6 +157,7 @@ export function buildAuthorizeUrl(
       scope: [
         "instagram_basic",
         "instagram_content_publish",
+        "instagram_manage_insights",
         "pages_show_list",
         "pages_read_engagement",
         "business_management",

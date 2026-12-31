@@ -35,6 +35,51 @@ export interface PreparedTarget {
   articleDescription: string | null;
 }
 
+export interface TargetLogEntry {
+  ts: string;
+  source: "neon" | "workflow" | "user";
+  level: "info" | "success" | "error";
+  step: string;
+  message: string;
+}
+
+export async function appendTargetLog(
+  targetId: string,
+  entry: Omit<TargetLogEntry, "ts"> & { ts?: string }
+) {
+  const [row] = await db
+    .select({ payloadJson: postTargets.payloadJson })
+    .from(postTargets)
+    .where(eq(postTargets.id, targetId))
+    .limit(1);
+
+  if (!row) return;
+  const payload = (row.payloadJson ?? {}) as Record<string, unknown>;
+  const existing = Array.isArray(payload.logs)
+    ? (payload.logs as TargetLogEntry[])
+    : [];
+  const nextLogs: TargetLogEntry[] = [
+    ...existing.slice(-49),
+    {
+      ts: entry.ts ?? new Date().toISOString(),
+      source: entry.source,
+      level: entry.level,
+      step: entry.step,
+      message: entry.message,
+    },
+  ];
+
+  await db
+    .update(postTargets)
+    .set({
+      payloadJson: {
+        ...payload,
+        logs: nextLogs,
+      },
+    })
+    .where(eq(postTargets.id, targetId));
+}
+
 export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
   const rows = await db
     .select({
@@ -71,6 +116,13 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
       workflowNote: "Step 1/3: Preparing media & credentials...",
     })
     .where(eq(postTargets.id, targetId));
+
+  await appendTargetLog(targetId, {
+    source: "workflow",
+    level: "info",
+    step: "prepare-target",
+    message: `Preparing ${row.platform.toUpperCase()} (${row.format}) credentials & media`,
+  });
 
   if (
     row.tokenExpiresAt &&
@@ -305,6 +357,13 @@ export async function finalizePublish(
     .update(posts)
     .set({ status: finalStatus, updatedAt: now })
     .where(eq(posts.id, postId));
+
+  await appendTargetLog(targetId, {
+    source: "workflow",
+    level: "success",
+    step: "finalize-publish",
+    message: `${workflowNote} (${externalPostUrl})`,
+  });
 }
 
 export async function recordPublishFailure(
@@ -319,4 +378,11 @@ export async function recordPublishFailure(
       workflowNote: `Failed: ${errorMessage.slice(0, 120)}`,
     })
     .where(eq(postTargets.id, targetId));
+
+  await appendTargetLog(targetId, {
+    source: "workflow",
+    level: "error",
+    step: "publish-failed",
+    message: errorMessage,
+  });
 }
