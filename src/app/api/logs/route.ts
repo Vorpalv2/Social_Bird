@@ -13,7 +13,7 @@ import { appendTargetLog, type TargetLogEntry } from "@/lib/publish-runner";
 export interface PostLogItem {
   targetId: string;
   postId: string;
-  platform: "youtube" | "instagram" | "linkedin";
+  platform: "youtube" | "instagram" | "linkedin" | "blog";
   format: string;
   title: string;
   caption: string;
@@ -148,7 +148,7 @@ export async function GET(request: Request) {
     return {
       targetId: r.targetId,
       postId: r.postId,
-      platform: r.platform as "youtube" | "instagram" | "linkedin",
+      platform: r.platform as "youtube" | "instagram" | "linkedin" | "blog",
       format: r.format,
       title: r.title,
       caption: r.caption,

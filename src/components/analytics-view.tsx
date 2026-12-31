@@ -278,7 +278,7 @@ export function AnalyticsView({
           </div>
 
           <div className="flex flex-wrap gap-1">
-            {(["all", "youtube", "instagram", "linkedin"] as const).map(
+            {(["all", "youtube", "instagram", "linkedin", "blog"] as const).map(
               (pf) => (
                 <button
                   key={pf}

@@ -61,6 +61,11 @@ export function getProviderEnvStatus(requestUrl?: string): Record<
       requiredVars: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
       callbackUrl: getRedirectUri("linkedin", requestUrl),
     },
+    blog: {
+      configured: true,
+      requiredVars: [],
+      callbackUrl: `${getAppBaseUrl(requestUrl)}/api/accounts/blog`,
+    },
   };
 }
 

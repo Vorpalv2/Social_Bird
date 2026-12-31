@@ -18,6 +18,8 @@ import {
   postInstagramFirstComment,
   publishInstagramContainer,
 } from "@/lib/publishers/instagram";
+import { publishToBlog } from "@/lib/publishers/blog";
+import type { BlogEndpointConfig } from "@/lib/blog-presets";
 
 export interface PreparedTarget {
   targetId: string;
@@ -35,6 +37,10 @@ export interface PreparedTarget {
   scheduledAt: Date | null;
   articleUrl: string | null;
   articleDescription: string | null;
+  blogConfig: BlogEndpointConfig | null;
+  blogSlug: string | null;
+  blogExcerpt: string | null;
+  blogTags: string[];
 }
 
 export interface TargetLogEntry {
@@ -97,6 +103,7 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
       payloadJson: postTargets.payloadJson,
       externalAccountId: socialAccounts.externalAccountId,
       tokenExpiresAt: socialAccounts.tokenExpiresAt,
+      refreshTokenEnc: socialAccounts.refreshTokenEnc,
     })
     .from(postTargets)
     .innerJoin(posts, eq(postTargets.postId, posts.id))
@@ -181,6 +188,17 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
     }
   }
 
+  let blogConfig: BlogEndpointConfig | null = null;
+  if (row.platform === "blog" && row.refreshTokenEnc) {
+    try {
+      blogConfig = JSON.parse(
+        decryptToken(row.refreshTokenEnc)
+      ) as BlogEndpointConfig;
+    } catch {
+      blogConfig = null;
+    }
+  }
+
   return {
     targetId: row.targetId,
     postId: row.postId,
@@ -201,6 +219,13 @@ export async function prepareTarget(targetId: string): Promise<PreparedTarget> {
       typeof payload.articleDescription === "string"
         ? payload.articleDescription
         : null,
+    blogConfig,
+    blogSlug: typeof payload.blogSlug === "string" ? payload.blogSlug : null,
+    blogExcerpt:
+      typeof payload.blogExcerpt === "string" ? payload.blogExcerpt : null,
+    blogTags: Array.isArray(payload.blogTags)
+      ? payload.blogTags.filter((t): t is string => typeof t === "string")
+      : [],
   };
 }
 
@@ -208,12 +233,16 @@ export async function getDecryptedAccessToken(
   accountId: string
 ): Promise<string> {
   const [account] = await db
-    .select({ accessTokenEnc: socialAccounts.accessTokenEnc })
+    .select({
+      accessTokenEnc: socialAccounts.accessTokenEnc,
+      platform: socialAccounts.platform,
+    })
     .from(socialAccounts)
     .where(eq(socialAccounts.id, accountId))
     .limit(1);
 
   if (!account?.accessTokenEnc) {
+    if (account?.platform === "blog") return "";
     throw new Error("Channel has no OAuth token — connect it in Channels.");
   }
   return decryptToken(account.accessTokenEnc);
@@ -239,7 +268,19 @@ export async function executePlatformUpload(prepared: PreparedTarget): Promise<{
     scheduledAt: prepared.scheduledAt,
     articleUrl: prepared.articleUrl,
     articleDescription: prepared.articleDescription,
+    blogConfig: prepared.blogConfig,
+    blogSlug: prepared.blogSlug,
+    blogExcerpt: prepared.blogExcerpt,
+    blogTags: prepared.blogTags,
   };
+
+  if (prepared.platform === "blog") {
+    const out = await publishToBlog(input);
+    return {
+      externalPostId: out.externalPostId,
+      externalPostUrl: out.externalPostUrl,
+    };
+  }
 
   if (prepared.platform === "linkedin") {
     return publishToLinkedIn(input);

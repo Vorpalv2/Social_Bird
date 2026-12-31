@@ -1,3 +1,5 @@
+import type { BlogEndpointConfig } from "@/lib/blog-presets";
+
 export interface CarouselMediaItem {
   url: string;
   mimeType: string | null;
@@ -17,6 +19,10 @@ export interface LivePublishInput {
   scheduledAt?: Date | null;
   articleUrl?: string | null;
   articleDescription?: string | null;
+  blogConfig?: BlogEndpointConfig | null;
+  blogSlug?: string | null;
+  blogExcerpt?: string | null;
+  blogTags?: string[];
 }
 
 export interface LivePublishOutput {

@@ -272,6 +272,9 @@ export function StudioShell() {
     firstCommentByPlatform: Record<Platform, string>;
     articleUrl?: string;
     articleDescription?: string;
+    blogSlug?: string;
+    blogExcerpt?: string;
+    blogTags?: string[];
     mode: "schedule" | "now" | "draft";
   }) {
     try {
@@ -295,6 +298,9 @@ export function StudioShell() {
             firstComment: data.firstCommentByPlatform[p],
             articleUrl: data.articleUrl,
             articleDescription: data.articleDescription,
+            blogSlug: data.blogSlug,
+            blogExcerpt: data.blogExcerpt,
+            blogTags: data.blogTags,
             mode: data.mode,
           }),
         });
@@ -604,7 +610,7 @@ export function StudioShell() {
                 Social Bird
               </h1>
               <span className="hidden rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-block">
-                YouTube · Instagram · LinkedIn
+                YouTube · Instagram · LinkedIn · Blog
               </span>
             </div>
             <div className="flex items-center gap-2 opacity-60">
@@ -849,7 +855,7 @@ export function StudioShell() {
                       : "Connected Channels"}
             </h1>
             <span className="hidden rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-block">
-              YouTube · Instagram · LinkedIn
+              YouTube · Instagram · LinkedIn · Blog
             </span>
           </div>
 

@@ -1,4 +1,4 @@
-export type Platform = "youtube" | "instagram" | "linkedin";
+export type Platform = "youtube" | "instagram" | "linkedin" | "blog";
 
 export type PostFormat =
   | "YT Video"
@@ -8,7 +8,9 @@ export type PostFormat =
   | "IG Story"
   | "LI Post"
   | "LI Article"
-  | "LI PDF";
+  | "LI PDF"
+  | "Blog Post"
+  | "Blog Draft";
 
 export type PostStatus =
   | "scheduled"
@@ -80,6 +82,9 @@ export interface ScheduledPost {
   firstCommentPosted?: boolean;
   articleUrl?: string;
   articleDescription?: string;
+  blogSlug?: string;
+  blogExcerpt?: string;
+  blogTags?: string[];
 }
 
 export const TIME_ROWS = ["09:00", "12:00", "15:00", "18:00", "21:00"];

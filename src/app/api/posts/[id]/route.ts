@@ -53,6 +53,9 @@ export async function PATCH(
       firstComment?: string;
       articleUrl?: string;
       articleDescription?: string;
+      blogSlug?: string;
+      blogExcerpt?: string;
+      blogTags?: string[];
       mode?: "schedule" | "now" | "draft";
     };
 
@@ -176,6 +179,9 @@ export async function PATCH(
       body.firstComment !== undefined ||
       body.articleUrl !== undefined ||
       body.articleDescription !== undefined ||
+      body.blogSlug !== undefined ||
+      body.blogExcerpt !== undefined ||
+      body.blogTags !== undefined ||
       validCarouselIds !== undefined;
 
     const nextPayloadJson = hasPayloadPatch
@@ -189,6 +195,20 @@ export async function PATCH(
             : {}),
           ...(body.articleDescription !== undefined
             ? { articleDescription: body.articleDescription.trim() || null }
+            : {}),
+          ...(body.blogSlug !== undefined
+            ? { blogSlug: body.blogSlug.trim() || null }
+            : {}),
+          ...(body.blogExcerpt !== undefined
+            ? { blogExcerpt: body.blogExcerpt.trim() || null }
+            : {}),
+          ...(body.blogTags !== undefined
+            ? {
+                blogTags: body.blogTags
+                  .map((t) => t.trim())
+                  .filter(Boolean)
+                  .slice(0, 10),
+              }
             : {}),
           ...(validCarouselIds !== undefined
             ? {
@@ -244,7 +264,9 @@ export async function PATCH(
           mode: "youtube_comment",
         });
       } else if (
-        (row.platform === "linkedin" || row.platform === "instagram") &&
+        (row.platform === "linkedin" ||
+          row.platform === "instagram" ||
+          row.platform === "blog") &&
         !row.externalPostId
       ) {
         await scheduleWorkflowForTarget({

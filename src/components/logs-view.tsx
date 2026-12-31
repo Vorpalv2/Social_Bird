@@ -100,6 +100,7 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
   );
   const [savingNote, setSavingNote] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [confirmRetry, setConfirmRetry] = useState(false);
 
   const fetchLogs = useCallback(async (focusTargetId?: string) => {
     if (focusTargetId) setRefreshingTrace(true);
@@ -380,7 +381,7 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
 
             {/* Platform Filter Pills */}
             <div className="flex flex-wrap gap-1">
-              {(["all", "youtube", "instagram", "linkedin"] as const).map(
+              {(["all", "youtube", "instagram", "linkedin", "blog"] as const).map(
                 (pf) => (
                   <button
                     key={pf}
@@ -563,21 +564,46 @@ export function LogsView({ onNotify, onPostRetried }: LogsViewProps) {
                     </a>
                   )}
                   {(selected.status === "failed" ||
-                    selected.status === "draft") && (
-                    <button
-                      type="button"
-                      onClick={handleRetryNow}
-                      disabled={retrying}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
-                    >
-                      {retrying ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
+                    selected.status === "draft") &&
+                    (confirmRetry ? (
+                      <div className="flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-soft/25 px-2.5 py-1.5">
+                        <span className="text-[11px] font-medium text-ink">
+                          Publish live now?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={retrying}
+                          onClick={() => setConfirmRetry(false)}
+                          className="rounded px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:text-ink"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={retrying}
+                          onClick={async () => {
+                            await handleRetryNow();
+                            setConfirmRetry(false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+                        >
+                          {retrying && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          Confirm
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRetry(true)}
+                        disabled={retrying}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+                      >
                         <Play className="h-3.5 w-3.5" />
-                      )}
-                      {retrying ? "Publishing..." : "Publish now"}
-                    </button>
-                  )}
+                        Publish now
+                      </button>
+                    ))}
                 </div>
               </div>
 

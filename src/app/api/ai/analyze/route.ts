@@ -5,7 +5,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth/server";
 
 const requestSchema = z.object({
-  platform: z.enum(["youtube", "instagram", "linkedin"]),
+  platform: z.enum(["youtube", "instagram", "linkedin", "blog"]),
   format: z.string(),
   title: z.string().optional().default(""),
   caption: z.string().optional().default(""),

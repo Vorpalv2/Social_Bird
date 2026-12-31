@@ -76,6 +76,7 @@ export function MediaVaultView({
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -663,20 +664,42 @@ export function MediaVaultView({
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      disabled={deletingId === asset.id || emptying}
-                      onClick={() => handleDeleteSingle(asset.id)}
-                      title={`Delete ${asset.name}`}
-                      aria-label={`Delete ${asset.name}`}
-                      className="inline-flex items-center justify-center rounded-md p-1 text-ink-muted transition-colors hover:bg-yt/15 hover:text-yt disabled:opacity-50"
-                    >
-                      {deletingId === asset.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
+                    {confirmDeleteId === asset.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:text-ink"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === asset.id}
+                          onClick={async () => {
+                            await handleDeleteSingle(asset.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-yt px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-yt/90 disabled:opacity-50"
+                        >
+                          {deletingId === asset.id && (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          )}
+                          Delete
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={deletingId === asset.id || emptying}
+                        onClick={() => setConfirmDeleteId(asset.id)}
+                        title={`Delete ${asset.name}`}
+                        aria-label={`Delete ${asset.name}`}
+                        className="inline-flex items-center justify-center rounded-md p-1 text-ink-muted transition-colors hover:bg-yt/15 hover:text-yt disabled:opacity-50"
+                      >
                         <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onUseInComposer(asset.id)}
@@ -811,20 +834,42 @@ export function MediaVaultView({
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    disabled={deletingId === asset.id || emptying}
-                    onClick={() => handleDeleteSingle(asset.id)}
-                    title={`Delete ${asset.name}`}
-                    aria-label={`Delete ${asset.name}`}
-                    className="inline-flex items-center justify-center rounded-md border border-border bg-canvas p-1.5 text-ink-muted transition-colors hover:border-yt/40 hover:bg-yt/15 hover:text-yt disabled:opacity-50"
-                  >
-                    {deletingId === asset.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
+                  {confirmDeleteId === asset.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:text-ink"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === asset.id}
+                        onClick={async () => {
+                          await handleDeleteSingle(asset.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-yt px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-yt/90 disabled:opacity-50"
+                      >
+                        {deletingId === asset.id && (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        )}
+                        Delete
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingId === asset.id || emptying}
+                      onClick={() => setConfirmDeleteId(asset.id)}
+                      title={`Delete ${asset.name}`}
+                      aria-label={`Delete ${asset.name}`}
+                      className="inline-flex items-center justify-center rounded-md border border-border bg-canvas p-1.5 text-ink-muted transition-colors hover:border-yt/40 hover:bg-yt/15 hover:text-yt disabled:opacity-50"
+                    >
                       <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                  </button>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onUseInComposer(asset.id)}

@@ -18,6 +18,7 @@ const DOT_CLASS: Record<Platform, string> = {
   youtube: "bg-yt",
   linkedin: "bg-li",
   instagram: "bg-ig",
+  blog: "bg-emerald-500",
 };
 
 function parseDateKey(dateKey: string): Date {

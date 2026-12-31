@@ -176,7 +176,7 @@ export async function GET() {
     );
     return {
       id: a.id,
-      platform: a.platform as "youtube" | "instagram" | "linkedin",
+      platform: a.platform as "youtube" | "instagram" | "linkedin" | "blog",
       name: a.displayName,
       handle: a.handle,
       accountType: a.accountType,
@@ -202,7 +202,7 @@ export async function GET() {
       dateKey: row.scheduledAt
         ? getDateKeyInTz(row.scheduledAt, workspace.timezone)
         : undefined,
-      platform: row.platform as "youtube" | "instagram" | "linkedin",
+      platform: row.platform as "youtube" | "instagram" | "linkedin" | "blog",
       accountId: row.accountId,
       format: row.format,
       title: row.title,
@@ -233,6 +233,15 @@ export async function GET() {
         typeof payload.articleDescription === "string"
           ? payload.articleDescription
           : undefined,
+      blogSlug:
+        typeof payload.blogSlug === "string" ? payload.blogSlug : undefined,
+      blogExcerpt:
+        typeof payload.blogExcerpt === "string"
+          ? payload.blogExcerpt
+          : undefined,
+      blogTags: Array.isArray(payload.blogTags)
+        ? payload.blogTags.filter((t): t is string => typeof t === "string")
+        : undefined,
     };
   });
 

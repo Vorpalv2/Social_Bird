@@ -19,7 +19,7 @@ export interface RetentionPoint {
 
 export interface PostAnalyticsResponse {
   targetId: string;
-  platform: "youtube" | "instagram" | "linkedin";
+  platform: "youtube" | "instagram" | "linkedin" | "blog";
   format: string;
   title: string;
   caption: string;
@@ -156,7 +156,11 @@ export async function GET(
   let needsAnalyticsReconnect = false;
   let note: string | undefined;
 
-  const platform = row.platform as "youtube" | "instagram" | "linkedin";
+  const platform = row.platform as
+    | "youtube"
+    | "instagram"
+    | "linkedin"
+    | "blog";
 
   if (!row.externalPostId) {
     note = "This post has not been published to the platform yet.";
@@ -445,6 +449,9 @@ export async function GET(
           note =
             "LinkedIn restricts impressions & click analytics on standard personal-profile API tokens. You can still run AI Coaching on your post copy, hook, and structure below.";
         }
+      } else if (platform === "blog") {
+        note =
+          "Custom website / blog endpoints do not expose unified view analytics here — use Ask AI how to improve to audit your headline, SEO hook, and article structure.";
       }
 
       // Compute engagement rate if we have views or reach

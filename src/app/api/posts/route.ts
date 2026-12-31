@@ -28,7 +28,7 @@ interface CreatePostBody {
   dayKey?: string;
   timeSlot: string;
   accountIds?: string[];
-  platforms: ("youtube" | "instagram" | "linkedin")[];
+  platforms: ("youtube" | "instagram" | "linkedin" | "blog")[];
   formatByPlatform: Record<string, string>;
   title: string;
   captionByPlatform: Record<string, string>;
@@ -37,6 +37,9 @@ interface CreatePostBody {
   firstCommentByPlatform?: Record<string, string>;
   articleUrl?: string;
   articleDescription?: string;
+  blogSlug?: string;
+  blogExcerpt?: string;
+  blogTags?: string[];
   mode: "schedule" | "now" | "draft";
 }
 
@@ -121,7 +124,11 @@ export async function POST(request: Request) {
 
   const createdTargets = [];
   for (const account of targetAccounts) {
-    const platform = account.platform as "youtube" | "instagram" | "linkedin";
+    const platform = account.platform as
+      | "youtube"
+      | "instagram"
+      | "linkedin"
+      | "blog";
 
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,10 +152,20 @@ export async function POST(request: Request) {
       platform === "linkedin" ? body.articleUrl?.trim() : undefined;
     const articleDescription =
       platform === "linkedin" ? body.articleDescription?.trim() : undefined;
+    const blogSlug = platform === "blog" ? body.blogSlug?.trim() : undefined;
+    const blogExcerpt =
+      platform === "blog" ? body.blogExcerpt?.trim() : undefined;
+    const blogTags =
+      platform === "blog" && Array.isArray(body.blogTags)
+        ? body.blogTags.map((t) => t.trim()).filter(Boolean).slice(0, 10)
+        : undefined;
     const payloadObj: Record<string, unknown> = {};
     if (firstCommentText) payloadObj.firstComment = firstCommentText;
     if (articleUrl) payloadObj.articleUrl = articleUrl;
     if (articleDescription) payloadObj.articleDescription = articleDescription;
+    if (blogSlug) payloadObj.blogSlug = blogSlug;
+    if (blogExcerpt) payloadObj.blogExcerpt = blogExcerpt;
+    if (blogTags && blogTags.length > 0) payloadObj.blogTags = blogTags;
     if (validCarouselIds.length > 0) {
       payloadObj.carouselMediaIds = validCarouselIds;
     }
@@ -240,6 +257,9 @@ export async function POST(request: Request) {
       firstCommentPosted: false,
       articleUrl: articleUrl || undefined,
       articleDescription: articleDescription || undefined,
+      blogSlug: blogSlug || undefined,
+      blogExcerpt: blogExcerpt || undefined,
+      blogTags: blogTags && blogTags.length > 0 ? blogTags : undefined,
       workflowNote: workflowRunId
         ? `Cloudflare Workflow running (${workflowRunId.slice(0, 8)}...)`
         : (target.workflowNote ?? undefined),

@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth/server";
 import type { Platform } from "@/lib/types";
 
 const requestSchema = z.object({
-  platform: z.enum(["youtube", "instagram", "linkedin"]),
+  platform: z.enum(["youtube", "instagram", "linkedin", "blog"]),
   format: z.string().default("Post"),
   title: z.string().optional().default(""),
   draft: z.string().min(1, "Draft text is required"),
@@ -31,6 +31,8 @@ const PLATFORM_GUIDANCE: Record<Platform, string> = {
     "Write a punchy 1-line hook followed by scannable short lines or numbered takeaways suited for an Instagram Carousel or Reel, ending with a natural comment CTA.",
   linkedin:
     "Write a crisp founder-style LinkedIn post with a strong first line above the fold, short spaced paragraphs or bullet points, and a thoughtful closing question.",
+  blog:
+    "Write a clear, SEO-friendly website blog article headline and structured rich HTML body (<p>, <h2>, <ul>, <li>, <strong>) with practical takeaways and scannable subheadings.",
 };
 
 async function getCloudflareAiBinding(): Promise<unknown | null> {

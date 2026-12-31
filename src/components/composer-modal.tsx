@@ -37,6 +37,7 @@ import {
 import { ChannelAvatar, PLATFORM_META, PlatformIcon } from "./platform-badge";
 import { ArticleRichEditor, htmlToPlainText } from "./article-rich-editor";
 import { ScheduleDatePicker } from "./schedule-date-picker";
+import { slugifyTitle } from "@/lib/blog-presets";
 
 interface ComposerModalProps {
   open: boolean;
@@ -65,6 +66,9 @@ interface ComposerModalProps {
     firstCommentByPlatform: Record<Platform, string>;
     articleUrl?: string;
     articleDescription?: string;
+    blogSlug?: string;
+    blogExcerpt?: string;
+    blogTags?: string[];
     mode: "schedule" | "now" | "draft";
   }) => Promise<void> | void;
 }
@@ -73,12 +77,14 @@ const FORMAT_OPTIONS: Record<Platform, PostFormat[]> = {
   youtube: ["YT Video", "YT Short"],
   instagram: ["IG Carousel", "IG Reel", "IG Story"],
   linkedin: ["LI Post", "LI Article", "LI PDF"],
+  blog: ["Blog Post", "Blog Draft"],
 };
 
 const CHAR_LIMITS: Record<Platform, number> = {
   youtube: 5000,
   instagram: 2200,
   linkedin: 3000,
+  blog: 50000,
 };
 
 export function ComposerModal({
@@ -149,12 +155,14 @@ export function ComposerModal({
         : "IG Carousel",
     linkedin:
       editingPost?.platform === "linkedin" ? editingPost.format : "LI PDF",
+    blog: editingPost?.platform === "blog" ? editingPost.format : "Blog Post",
   });
   const [title, setTitle] = useState(editingPost?.title ?? "");
   const [captions, setCaptions] = useState<Record<Platform, string>>({
     youtube: editingPost?.platform === "youtube" ? editingPost.caption : "",
     instagram: editingPost?.platform === "instagram" ? editingPost.caption : "",
     linkedin: editingPost?.platform === "linkedin" ? editingPost.caption : "",
+    blog: editingPost?.platform === "blog" ? editingPost.caption : "",
   });
   const [firstComments, setFirstComments] = useState<Record<Platform, string>>({
     youtube:
@@ -167,6 +175,7 @@ export function ComposerModal({
       editingPost?.platform === "linkedin"
         ? (editingPost.firstComment ?? "")
         : "",
+    blog: "",
   });
   const [articleUrl, setArticleUrl] = useState(
     editingPost?.platform === "linkedin" ? (editingPost.articleUrl ?? "") : ""
@@ -174,6 +183,17 @@ export function ComposerModal({
   const [articleDescription, setArticleDescription] = useState(
     editingPost?.platform === "linkedin"
       ? (editingPost.articleDescription ?? "")
+      : ""
+  );
+  const [blogSlug, setBlogSlug] = useState(
+    editingPost?.platform === "blog" ? (editingPost.blogSlug ?? "") : ""
+  );
+  const [blogExcerpt, setBlogExcerpt] = useState(
+    editingPost?.platform === "blog" ? (editingPost.blogExcerpt ?? "") : ""
+  );
+  const [blogTagsInput, setBlogTagsInput] = useState(
+    editingPost?.platform === "blog" && editingPost.blogTags?.length
+      ? editingPost.blogTags.join(", ")
       : ""
   );
   const [mediaByPlatform, setMediaByPlatform] = useState<
@@ -189,6 +209,10 @@ export function ComposerModal({
         : (initialMediaId ?? ""),
     linkedin:
       editingPost?.platform === "linkedin"
+        ? (editingPost.mediaId ?? "")
+        : (initialMediaId ?? ""),
+    blog:
+      editingPost?.platform === "blog"
         ? (editingPost.mediaId ?? "")
         : (initialMediaId ?? ""),
   });
@@ -214,6 +238,9 @@ export function ComposerModal({
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [slideIndex, setSlideIndex] = useState(0);
   const [submittingMode, setSubmittingMode] = useState<
+    "schedule" | "now" | "draft" | "delete" | null
+  >(null);
+  const [confirmAction, setConfirmAction] = useState<
     "schedule" | "now" | "draft" | "delete" | null
   >(null);
   const [minimized, setMinimized] = useState(false);
@@ -244,7 +271,7 @@ export function ComposerModal({
       onMediaUploaded?.(json.asset);
       setMediaByPlatform((prev) => ({
         ...prev,
-        linkedin: json.asset.id,
+        [activeTab]: json.asset.id,
       }));
     } catch (err) {
       setCoverError(
@@ -423,6 +450,18 @@ export function ComposerModal({
           formatByPlatform.linkedin === "LI Article"
             ? articleDescription.trim()
             : undefined,
+        blogSlug: selectedPlatforms.includes("blog")
+          ? blogSlug.trim() || slugifyTitle(title)
+          : undefined,
+        blogExcerpt: selectedPlatforms.includes("blog")
+          ? blogExcerpt.trim()
+          : undefined,
+        blogTags: selectedPlatforms.includes("blog")
+          ? blogTagsInput
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : undefined,
         mode,
       });
     } finally {
@@ -539,7 +578,7 @@ export function ComposerModal({
       if (data.caption) {
         setCaptions((prev) => ({ ...prev, [activeTab]: data.caption }));
       }
-      if (activeTab === "youtube" && data.title) {
+      if ((activeTab === "youtube" || activeTab === "blog") && data.title) {
         setTitle(data.title);
       }
       setAiNote(data.note || "Repurposed via Vercel AI SDK");
@@ -552,8 +591,10 @@ export function ComposerModal({
 
   const currentCaption = captions[activeTab];
   const activeFormat = formatByPlatform[activeTab];
+  const isBlog = activeTab === "blog";
   const isLinkedInArticle =
     activeTab === "linkedin" && activeFormat === "LI Article";
+  const isRichArticleMode = isLinkedInArticle || isBlog;
   const isInstagramCarousel =
     activeTab === "instagram" && activeFormat === "IG Carousel";
   const carouselAssets = carouselMediaIds
@@ -568,7 +609,7 @@ export function ComposerModal({
       ? carouselAssets[safeSlideIndex]
       : selectedMedia;
   const charLimit = isLinkedInArticle ? 9000 : CHAR_LIMITS[activeTab];
-  const currentCharCount = isLinkedInArticle
+  const currentCharCount = isRichArticleMode
     ? htmlToPlainText(currentCaption).length
     : currentCaption.length;
   const overLimit = currentCharCount > charLimit;
@@ -799,11 +840,11 @@ export function ComposerModal({
                   )}
                 </div>
               )}
-              {isLinkedInArticle && (
+              {isRichArticleMode && (
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
                     <label className="block text-xs font-medium text-ink-secondary">
-                      Article cover image{" "}
+                      {isBlog ? "Blog cover image" : "Article cover image"}{" "}
                       <span className="font-normal text-ink-muted">
                         (optional · 1.91:1 recommended)
                       </span>
@@ -825,7 +866,7 @@ export function ComposerModal({
                             onClick={() =>
                               setMediaByPlatform((prev) => ({
                                 ...prev,
-                                linkedin: "",
+                                [activeTab]: "",
                               }))
                             }
                             className="inline-flex items-center gap-0.5 text-[11px] font-medium text-ink-muted hover:text-yt"
@@ -873,7 +914,7 @@ export function ComposerModal({
                           onClick={() =>
                             setMediaByPlatform((prev) => ({
                               ...prev,
-                              linkedin: "",
+                              [activeTab]: "",
                             }))
                           }
                           title="Remove cover image"
@@ -950,27 +991,33 @@ export function ComposerModal({
                 </div>
               )}
 
-              {(activeTab === "youtube" || isLinkedInArticle) && (
+              {(activeTab === "youtube" || isRichArticleMode) && (
                 <div>
                   <label
                     htmlFor="modal-post-title"
                     className="mb-1.5 block text-xs font-medium text-ink-secondary"
                   >
-                    {isLinkedInArticle ? "Article headline" : "Video title"}
+                    {isBlog
+                      ? "Blog post title"
+                      : isLinkedInArticle
+                        ? "Article headline"
+                        : "Video title"}
                   </label>
                   <input
                     id="modal-post-title"
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    maxLength={isLinkedInArticle ? 150 : 100}
+                    maxLength={isRichArticleMode ? 180 : 100}
                     className={`w-full rounded-lg border border-border bg-canvas px-3.5 py-2 font-medium text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 ${
-                      isLinkedInArticle ? "font-display text-base font-bold" : "text-sm"
+                      isRichArticleMode ? "font-display text-base font-bold" : "text-sm"
                     }`}
                     placeholder={
-                      isLinkedInArticle
-                        ? "Give your article a sharp headline..."
-                        : "Write a clear, searchable video title..."
+                      isBlog
+                        ? "Write a clear, SEO-friendly blog post title..."
+                        : isLinkedInArticle
+                          ? "Give your article a sharp headline..."
+                          : "Write a clear, searchable video title..."
                     }
                   />
                 </div>
@@ -986,7 +1033,7 @@ export function ComposerModal({
                       ? "Description & chapters"
                       : activeTab === "instagram"
                         ? "Caption"
-                        : isLinkedInArticle
+                        : isRichArticleMode
                           ? "Article body (rich text)"
                           : "Post copy"}
                   </label>
@@ -1008,7 +1055,7 @@ export function ComposerModal({
                   </button>
                 </div>
 
-                {isLinkedInArticle ? (
+                {isRichArticleMode ? (
                   <ArticleRichEditor
                     value={currentCaption}
                     onChange={(html) =>
@@ -1040,6 +1087,8 @@ export function ComposerModal({
                         <Sparkles className="h-3 w-3" />
                         {aiNote}
                       </span>
+                    ) : isBlog ? (
+                      "Sends clean HTML + Markdown + cover image to your connected website endpoint at the exact scheduled time."
                     ) : isLinkedInArticle ? (
                       "Supports headings, lists, quotes & links. Use Copy rich text to paste into LinkedIn Pulse."
                     ) : (
@@ -1114,6 +1163,71 @@ export function ComposerModal({
                   </div>
                 )}
 
+              {isBlog && (
+                <div className="flex flex-col gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="modal-blog-slug"
+                        className="mb-1 block text-xs font-medium text-ink-secondary"
+                      >
+                        URL Slug{" "}
+                        <span className="font-normal text-ink-muted">
+                          (auto-generated if blank)
+                        </span>
+                      </label>
+                      <input
+                        id="modal-blog-slug"
+                        type="text"
+                        value={blogSlug}
+                        onChange={(e) => setBlogSlug(e.target.value)}
+                        placeholder={slugifyTitle(title) || "my-blog-post"}
+                        className="w-full rounded-lg border border-border bg-canvas px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="modal-blog-tags"
+                        className="mb-1 block text-xs font-medium text-ink-secondary"
+                      >
+                        Tags{" "}
+                        <span className="font-normal text-ink-muted">
+                          (comma-separated)
+                        </span>
+                      </label>
+                      <input
+                        id="modal-blog-tags"
+                        type="text"
+                        value={blogTagsInput}
+                        onChange={(e) => setBlogTagsInput(e.target.value)}
+                        placeholder="ai, engineering, product"
+                        className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="modal-blog-excerpt"
+                      className="mb-1 block text-xs font-medium text-ink-secondary"
+                    >
+                      Excerpt / SEO meta description{" "}
+                      <span className="font-normal text-ink-muted">
+                        (optional)
+                      </span>
+                    </label>
+                    <input
+                      id="modal-blog-excerpt"
+                      type="text"
+                      value={blogExcerpt}
+                      onChange={(e) => setBlogExcerpt(e.target.value)}
+                      placeholder="Short summary for search results and blog cards..."
+                      className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {!isBlog && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label
@@ -1158,6 +1272,7 @@ export function ComposerModal({
                   </p>
                 )}
               </div>
+              )}
 
               {/* Media Attachment Strip (Neon Object Storage) */}
               <div className="rounded-xl border border-border bg-canvas/70 p-3">
@@ -1896,6 +2011,69 @@ export function ComposerModal({
                   </div>
                 </div>
               )}
+
+              {activeTab === "blog" && (
+                <div className="w-full max-w-[380px] overflow-hidden rounded-xl border border-border bg-surface-elevated shadow-lg">
+                  {/* Browser Address Bar */}
+                  <div className="flex items-center gap-2 border-b border-border bg-canvas px-3 py-2">
+                    <div className="flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-full bg-yt/70" />
+                      <span className="h-2 w-2 rounded-full bg-status-queue/70" />
+                      <span className="h-2 w-2 rounded-full bg-status-live/70" />
+                    </div>
+                    <div className="min-w-0 flex-1 truncate rounded bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                      https://{previewHandle}/
+                      {blogSlug.trim() || slugifyTitle(title) || "your-post-slug"}
+                    </div>
+                  </div>
+
+                  {/* Blog Cover */}
+                  {selectedMediaId &&
+                    selectedMedia.type === "image" &&
+                    selectedMedia.previewUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={selectedMedia.previewUrl}
+                        alt={selectedMedia.name}
+                        className="aspect-[1.91/1] w-full border-b border-border object-cover"
+                      />
+                    )}
+
+                  {/* Blog Article Body Preview */}
+                  <div className="p-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-400">
+                        {previewAccount?.accountType ?? "Blog Endpoint"}
+                      </span>
+                      {blogTagsInput
+                        .split(",")
+                        .map((t) => t.trim())
+                        .filter(Boolean)
+                        .slice(0, 3)
+                        .map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[9px] text-ink-muted"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                    </div>
+                    <h4 className="mt-2 font-display text-base font-bold leading-snug text-ink">
+                      {title || "Untitled Blog Article"}
+                    </h4>
+                    {blogExcerpt && (
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                        {blogExcerpt}
+                      </p>
+                    )}
+                    <div className="mt-3 line-clamp-6 whitespace-pre-line border-t border-border pt-2.5 text-xs leading-relaxed text-ink-secondary">
+                      {htmlToPlainText(currentCaption) ||
+                        "Write your article body in the rich text editor on the left..."}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-3 divide-x divide-border border-t border-border bg-surface-elevated/40 text-center">
@@ -1946,7 +2124,7 @@ export function ComposerModal({
               <button
                 type="button"
                 disabled={Boolean(submittingMode)}
-                onClick={handleDelete}
+                onClick={() => setConfirmAction("delete")}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-yt/35 bg-yt-soft px-3.5 py-2 text-xs font-semibold text-yt hover:bg-yt hover:text-white disabled:opacity-50"
               >
                 {submittingMode === "delete" && (
@@ -1961,7 +2139,7 @@ export function ComposerModal({
                 Boolean(submittingMode) ||
                 editingPost?.source === "external_sync"
               }
-              onClick={() => handleAction("draft")}
+              onClick={() => setConfirmAction("draft")}
               title={
                 isLinkedInArticle
                   ? `Save this article on the calendar (${dateKey} · ${timeSlot}) as a draft to copy & paste into LinkedIn later`
@@ -1992,7 +2170,7 @@ export function ComposerModal({
                 selectedAccountIds.length === 0 ||
                 editingPost?.source === "external_sync"
               }
-              onClick={() => handleAction("now")}
+              onClick={() => setConfirmAction("now")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-subtle disabled:opacity-50"
             >
               {submittingMode === "now" && (
@@ -2008,7 +2186,7 @@ export function ComposerModal({
                 selectedAccountIds.length === 0 ||
                 editingPost?.source === "external_sync"
               }
-              onClick={() => handleAction("schedule")}
+              onClick={() => setConfirmAction("schedule")}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-50"
             >
               {submittingMode === "schedule" ? (
@@ -2024,6 +2202,157 @@ export function ComposerModal({
             </button>
           </div>
         </footer>
+
+        {/* Action Confirmation Dialog */}
+        {confirmAction && (
+          <div
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm post action"
+            onClick={() => !submittingMode && setConfirmAction(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-2xl"
+            >
+              <div className="border-b border-border bg-surface-elevated/60 px-5 py-4">
+                <h3 className="font-display text-sm font-bold text-ink">
+                  {confirmAction === "delete"
+                    ? "Delete this post?"
+                    : confirmAction === "now"
+                      ? "Publish immediately?"
+                      : confirmAction === "draft"
+                        ? isLinkedInArticle
+                          ? "Save article draft on calendar?"
+                          : "Save post as draft?"
+                        : editingPost
+                          ? "Update scheduled post?"
+                          : "Confirm schedule?"}
+                </h3>
+              </div>
+
+              <div className="space-y-3 p-5 text-xs leading-relaxed text-ink-secondary">
+                {confirmAction === "delete" ? (
+                  <p>
+                    This will permanently delete{" "}
+                    <strong className="font-semibold text-ink">
+                      {title || editingPost?.title || "this post"}
+                    </strong>{" "}
+                    from Social Bird. If it is scheduled in YouTube Studio, it
+                    will also be removed from YouTube.
+                  </p>
+                ) : confirmAction === "now" ? (
+                  <p>
+                    This will publish{" "}
+                    <strong className="font-semibold text-ink">
+                      {title || "this post"}
+                    </strong>{" "}
+                    live right away across{" "}
+                    <strong className="font-semibold text-ink">
+                      {selectedAccounts.length}{" "}
+                      {selectedAccounts.length === 1 ? "channel" : "channels"}
+                    </strong>
+                    .
+                  </p>
+                ) : confirmAction === "draft" ? (
+                  <p>
+                    Save{" "}
+                    <strong className="font-semibold text-ink">
+                      {title || "this post"}
+                    </strong>{" "}
+                    as a draft on{" "}
+                    <strong className="font-mono font-semibold text-ink">
+                      {dateKey} · {timeSlot}
+                    </strong>{" "}
+                    without triggering any publishing workflow.
+                  </p>
+                ) : (
+                  <p>
+                    {editingPost ? "Update schedule for " : "Schedule "}
+                    <strong className="font-semibold text-ink">
+                      {title || "this post"}
+                    </strong>{" "}
+                    for{" "}
+                    <strong className="font-mono font-semibold text-ink">
+                      {dateKey} at {timeSlot}
+                    </strong>{" "}
+                    on{" "}
+                    <strong className="font-semibold text-ink">
+                      {selectedAccounts.length}{" "}
+                      {selectedAccounts.length === 1 ? "channel" : "channels"}
+                    </strong>
+                    ?
+                  </p>
+                )}
+
+                {confirmAction !== "delete" && selectedAccounts.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-canvas p-2.5">
+                    {selectedAccounts.map((acc) => (
+                      <span
+                        key={acc.id}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-2 py-1 text-[11px] font-medium text-ink"
+                      >
+                        <PlatformIcon
+                          platform={acc.platform}
+                          className={`h-3 w-3 ${PLATFORM_META[acc.platform].colorClass}`}
+                        />
+                        {acc.name}
+                        <span className="font-mono text-[10px] text-ink-muted">
+                          ({formatByPlatform[acc.platform]})
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-border bg-surface-elevated/40 px-5 py-3.5">
+                <button
+                  type="button"
+                  disabled={Boolean(submittingMode)}
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-semibold text-ink-secondary hover:text-ink disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(submittingMode)}
+                  onClick={async () => {
+                    const action = confirmAction;
+                    if (action === "delete") {
+                      await handleDelete();
+                    } else {
+                      await handleAction(action);
+                    }
+                    setConfirmAction(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
+                    confirmAction === "delete"
+                      ? "bg-yt hover:bg-yt/90"
+                      : confirmAction === "now"
+                        ? "bg-emerald-500 hover:bg-emerald-600"
+                        : "bg-accent hover:bg-accent-hover"
+                  }`}
+                >
+                  {submittingMode && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {confirmAction === "delete"
+                    ? "Yes, delete"
+                    : confirmAction === "now"
+                      ? "Yes, publish now"
+                      : confirmAction === "draft"
+                        ? "Yes, save draft"
+                        : editingPost
+                          ? "Yes, update schedule"
+                          : "Yes, schedule post"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
 
